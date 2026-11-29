@@ -1,10 +1,16 @@
 import { getTranslations } from "next-intl/server";
-import { BookOpen } from "lucide-react";
+import { BookOpen, Globe } from "lucide-react";
 
 import { PdfReader } from "@/components/library/pdf-reader";
+import { WebSnapshotReader } from "@/components/library/web-snapshot-reader";
 import { Link } from "@/lib/i18n/navigation";
-import { PaperdbError, getPaper, getPaperFiles } from "@/lib/library/server";
-import type { PaperDetail, PdfFile } from "@/lib/library/types";
+import {
+  PaperdbError,
+  getPaper,
+  getPaperFiles,
+  getPaperSnapshots,
+} from "@/lib/library/server";
+import type { PaperDetail, PdfFile, WebSnapshot } from "@/lib/library/types";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +18,8 @@ export default async function ReadPage({ params }: { params: Promise<{ ref: stri
   const { ref } = await params;
   const t = await getTranslations("library");
   let paper: PaperDetail;
-  let files: PdfFile[] = [];
   try {
     paper = await getPaper(ref);
-    files = await getPaperFiles(paper.id);
   } catch (caught) {
     return (
       <div className="rounded-xl border p-6 text-sm">
@@ -27,18 +31,37 @@ export default async function ReadPage({ params }: { params: Promise<{ ref: stri
       </div>
     );
   }
+
+  // 两种附件都是「读」的来源；各自失败不拖垮另一个（网页条目通常没有 PDF）
+  const [files, snapshots] = await Promise.all([
+    getPaperFiles(paper.id).catch(() => [] as PdfFile[]),
+    getPaperSnapshots(paper.id).catch(() => [] as WebSnapshot[]),
+  ]);
+
+  // PDF 优先：同一条目既传了 PDF 又有网页快照时，仍走 PDF 阅读器
   const file = files.find((item) => item.isPrimary) ?? files[0];
-  if (!file) {
+  if (file) return <PdfReader paper={paper} file={file} />;
+  if (snapshots.length > 0) return <WebSnapshotReader paper={paper} snapshots={snapshots} />;
+  if (paper.kind === "web") {
     return (
       <div className="rounded-xl border border-dashed p-10 text-center">
-        <BookOpen className="mx-auto mb-3 size-8 text-muted-foreground/40" />
-        <p className="text-sm font-medium">{t("noFiles")}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{t("readerUploadHint")}</p>
+        <Globe className="mx-auto mb-3 size-8 text-muted-foreground/40" />
+        <p className="text-sm font-medium">{t("webNoSnapshot")}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{t("webSaveHint")}</p>
         <Link href={`/library/papers/${paper.id}`} className="mt-4 inline-block text-xs underline">
           {t("backToPaper")}
         </Link>
       </div>
     );
   }
-  return <PdfReader paper={paper} file={file} />;
+  return (
+    <div className="rounded-xl border border-dashed p-10 text-center">
+      <BookOpen className="mx-auto mb-3 size-8 text-muted-foreground/40" />
+      <p className="text-sm font-medium">{t("noFiles")}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{t("readerUploadHint")}</p>
+      <Link href={`/library/papers/${paper.id}`} className="mt-4 inline-block text-xs underline">
+        {t("backToPaper")}
+      </Link>
+    </div>
+  );
 }

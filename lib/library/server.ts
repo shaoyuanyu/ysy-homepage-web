@@ -21,6 +21,7 @@ import type {
   TagNode,
   Token,
   ExportToken,
+  WebSnapshot,
 } from "@/lib/library/types";
 
 export class PaperdbError extends Error {
@@ -159,6 +160,11 @@ export function listProjects(): Promise<Project[]> {
 
 export function getPaperFiles(paperId: string): Promise<PdfFile[]> {
   return request<PdfFile[]>(`/papers/${paperId}/files`);
+}
+
+/** kind=web 的 HTML 快照（主版本在前；论文条目返回空数组）。 */
+export function getPaperSnapshots(paperId: string): Promise<WebSnapshot[]> {
+  return request<WebSnapshot[]>(`/papers/${paperId}/snapshots`);
 }
 
 export function getAnnotations(paperId: string): Promise<Annotation[]> {

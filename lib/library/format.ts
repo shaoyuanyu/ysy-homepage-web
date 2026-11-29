@@ -53,9 +53,21 @@ export function kindLabel(kind: string): string {
       thesis: "学位论文",
       tech_report: "技术报告",
       dataset: "数据集",
+      web: "网页",
       other: "其他",
     }[kind] ?? kind
   );
+}
+
+/** 网页条目的展示用域名：去掉 `www.`，解析失败时原样返回。
+ *  列表/详情里显示完整 URL 会把布局撑坏，域名才是「这是哪个站」的信息。 */
+export function domainOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).host.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
 }
 
 export function bytesLabel(bytes: number): string {

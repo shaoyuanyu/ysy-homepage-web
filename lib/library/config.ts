@@ -33,6 +33,7 @@ export const PAPERDB_PROXY_ROOTS = new Set([
   "resolve",
   "search",
   "settings",
+  "snapshots",
   "tags",
   "tokens",
   "venues",

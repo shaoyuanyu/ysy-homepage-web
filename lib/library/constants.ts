@@ -17,4 +17,6 @@ export const PAPER_KINDS = [
   "thesis",
   "book_chapter",
   "tech_report",
+  // 独立网页（博客/文档/新闻）：与论文平级，正文来自 HTML 快照
+  "web",
 ] as const;

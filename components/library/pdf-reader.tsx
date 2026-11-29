@@ -472,7 +472,9 @@ export function PdfReader({
                       key={`${hit.page}-${index}`}
                       type="button"
                       onClick={() => {
-                        setPage(hit.page);
+                        // /files/{id}/search 的命中都带页码；类型上 page 可为 null
+                        // （全文检索的网页命中没有页码），这里防御一下即可
+                        if (hit.page != null) setPage(hit.page);
                         setPanelOpen(false);
                       }}
                       className="mb-1 w-full rounded px-2 py-2 text-left text-xs hover:bg-accent"

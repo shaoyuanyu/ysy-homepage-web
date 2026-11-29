@@ -85,3 +85,28 @@ export function importPdf(file: File): Promise<import("@/lib/library/types").Pdf
   form.append("file", file);
   return request("/imports/pdf", { method: "POST", body: form });
 }
+
+/** 抓取一个独立网页（kind=web）并留档 HTML；`refresh` 会重新抓取已有页面。 */
+export function importWebPage(input: {
+  url: string;
+  title?: string;
+  refresh?: boolean;
+}): Promise<import("@/lib/library/types").WebImportCreated> {
+  return postJson("/imports/web", {
+    url: input.url,
+    ...(input.title?.trim() ? { title: input.title.trim() } : {}),
+    refresh: Boolean(input.refresh),
+  });
+}
+
+/** 上传浏览器另存的 HTML 作为快照（JS 渲染页 / 登录墙的补救路径）。 */
+export function uploadSnapshot(
+  paperId: string,
+  file: File,
+  url?: string,
+): Promise<import("@/lib/library/types").WebSnapshotUploadCreated> {
+  const form = new FormData();
+  form.append("file", file);
+  if (url?.trim()) form.append("url", url.trim());
+  return request(`/papers/${paperId}/snapshots`, { method: "POST", body: form });
+}

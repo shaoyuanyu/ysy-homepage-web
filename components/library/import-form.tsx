@@ -8,11 +8,13 @@ import { CheckCircle2, CircleAlert, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { domainOf } from "@/lib/library/format";
 import { flattenCollections } from "@/lib/library/projects";
 import { cn } from "@/lib/utils";
 import {
   LibraryApiError,
   importPdf,
+  importWebPage,
   libraryApi,
   waitForJob,
 } from "@/lib/library/client";
@@ -23,9 +25,10 @@ import type {
   ImportJob,
   PdfImportCreated,
   ResearchWorkspace,
+  WebImportCreated,
 } from "@/lib/library/types";
 
-type Mode = "identifiers" | "bibtex" | "pdf";
+type Mode = "identifiers" | "bibtex" | "pdf" | "web";
 
 function terminal(status: string): boolean {
   return status === "succeeded" || status === "failed" || status === "cancelled";
@@ -49,6 +52,11 @@ export function ImportForm({
   const [file, setFile] = useState<File | null>(null);
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [pdfResult, setPdfResult] = useState<PdfImportCreated | null>(null);
+  // 网页模式：URL 必填，标题可选（留空则用 <title> / og:title）
+  const [webUrl, setWebUrl] = useState("");
+  const [webTitle, setWebTitle] = useState("");
+  const [webRefresh, setWebRefresh] = useState(false);
+  const [webResult, setWebResult] = useState<WebImportCreated | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<ImportJob | null>(null);
@@ -129,6 +137,7 @@ export function ImportForm({
     setJob(null);
     setItems([]);
     setPdfResult(null);
+    setWebResult(null);
     try {
       if (mode === "pdf") {
         if (!pdfFile) throw new LibraryApiError(t("choosePdf"), 400);
@@ -136,6 +145,16 @@ export function ImportForm({
         setPdfResult(result);
         await applyTargets(result.paperId);
         if (result.jobId) await waitForJob(result.jobId);
+        router.refresh();
+        return;
+      }
+      if (mode === "web") {
+        const url = webUrl.trim();
+        if (!url) throw new LibraryApiError(t("needWebUrl"), 400);
+        // 同步接口：抓取 + HTML 留档一次完成，不走导入任务队列
+        const result = await importWebPage({ url, title: webTitle, refresh: webRefresh });
+        setWebResult(result);
+        await applyTargets(result.paperId);
         router.refresh();
         return;
       }
@@ -187,6 +206,7 @@ export function ImportForm({
             ["identifiers", "importIdentifiers"],
             ["bibtex", "importBibtex"],
             ["pdf", "importPdf"],
+            ["web", "importWeb"],
           ] as const).map(([value, label]) => (
             <button
               key={value}
@@ -242,6 +262,45 @@ export function ImportForm({
               className="block w-full rounded-lg border-2 border-input bg-transparent p-2 text-sm file:mr-2 file:rounded-md file:border-0 file:bg-muted file:px-2 file:py-1 file:text-sm dark:bg-input/30"
             />
             <p className="mt-1.5 text-xs text-muted-foreground">{t("pdfHint")}</p>
+          </div>
+        )}
+
+        {mode === "web" && (
+          <div>
+            <label htmlFor="library-web-url" className="mb-1.5 mt-3 block text-sm font-medium">
+              {t("webUrlLabel")}
+            </label>
+            <input
+              id="library-web-url"
+              type="url"
+              value={webUrl}
+              onChange={(event) => setWebUrl(event.target.value)}
+              placeholder="https://example.com/blog/post"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-10 w-full rounded-lg border-2 border-input bg-transparent px-2.5 font-mono text-sm outline-none transition-colors placeholder:text-muted-foreground/60 focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-input/30"
+            />
+            <label htmlFor="library-web-title" className="mb-1.5 mt-3 block text-sm font-medium">
+              {t("webTitleLabel")}
+            </label>
+            <input
+              id="library-web-title"
+              value={webTitle}
+              onChange={(event) => setWebTitle(event.target.value)}
+              placeholder={t("webTitlePlaceholder")}
+              className="h-10 w-full rounded-lg border-2 border-input bg-transparent px-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground/60 focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-input/30"
+            />
+            <label className="mt-3 flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={webRefresh}
+                onChange={(event) => setWebRefresh(event.target.checked)}
+                className="size-4 accent-foreground"
+              />
+              {t("webRefresh")}
+            </label>
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("webHint")}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground/70">{t("webSaveHint")}</p>
           </div>
         )}
 
@@ -353,6 +412,55 @@ export function ImportForm({
           </a>
           {pdfResult.warnings.length > 0 && (
             <p className="mt-1 text-xs text-muted-foreground">{pdfResult.warnings.join("；")}</p>
+          )}
+        </div>
+      )}
+
+      {webResult && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-sm">
+          <p className="font-medium">
+            {webResult.created ? t("webImportedCreated") : t("webImportedLinked")}
+          </p>
+          <a
+            href={`/library/papers/${webResult.paperId}`}
+            className="mt-1 block underline underline-offset-4"
+          >
+            {webResult.title}
+          </a>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            {webResult.textStatus && (
+              <span
+                className={cn(
+                  "rounded px-1.5 py-0.5",
+                  webResult.textStatus === "extracted"
+                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : webResult.textStatus === "empty"
+                      ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                      : webResult.textStatus === "failed"
+                        ? "bg-destructive/10 text-destructive"
+                        : "bg-muted text-muted-foreground",
+                )}
+              >
+                {t.has(`snapshotText_${webResult.textStatus}`)
+                  ? t(`snapshotText_${webResult.textStatus}`)
+                  : webResult.textStatus}
+              </span>
+            )}
+            <span className="tabular-nums">{t("webChars", { count: webResult.charCount })}</span>
+            <span className="font-mono">{domainOf(webResult.finalUrl ?? webResult.url)}</span>
+          </p>
+          {webResult.textStatus === "empty" && (
+            <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">{t("webSaveHint")}</p>
+          )}
+          {webResult.textStatus === "failed" && (
+            <p className="mt-1.5 text-xs text-destructive">{t("webExtractFailed")}</p>
+          )}
+          {webResult.warnings.length > 0 && (
+            <ul className="mt-1.5 space-y-0.5 text-xs text-muted-foreground">
+              {webResult.warnings.map((warning, index) => (
+                <li key={index}>· {warning}</li>
+              ))}
+            </ul>
           )}
         </div>
       )}

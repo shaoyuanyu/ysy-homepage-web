@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileQuestion,
   FileText,
+  Globe,
   MessageSquareText,
   Quote,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import { PaperDuplicatesDialog } from "@/components/library/paper-duplicates-dia
 import { PaperMetadataDialog } from "@/components/library/paper-metadata-dialog";
 import { PaperProjects } from "@/components/library/paper-projects";
 import { PaperTags } from "@/components/library/paper-tags";
+import { SnapshotUpload } from "@/components/library/snapshot-upload";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Link } from "@/lib/i18n/navigation";
@@ -30,16 +32,18 @@ import {
   getCollectionTree,
   getPaper,
   getPaperFiles,
+  getPaperSnapshots,
   getReferences,
   listProjects,
 } from "@/lib/library/server";
 import {
   authorLine,
   bytesLabel,
+  domainOf,
   shortDate,
   venueLine,
 } from "@/lib/library/format";
-import type { CollectionNode, PaperDetail, Project } from "@/lib/library/types";
+import type { CollectionNode, PaperDetail, Project, WebSnapshot } from "@/lib/library/types";
 import {
   buildCollectionSubtrees,
   projectMembership,
@@ -63,6 +67,9 @@ function identifierHref(scheme: string, value: string): string | null {
       return `https://openalex.org/${v}`;
     case "dblp":
       return v.startsWith("http") ? v : `https://dblp.org/rec/${v}.html`;
+    // kind=web 的规范 URL：本身就是可点击的地址
+    case "url":
+      return /^https?:\/\//i.test(v) ? v : null;
     default:
       return null;
   }
@@ -158,16 +165,28 @@ export default async function PaperPage({
     );
   }
 
-  const [files, annotations, collections, projects, references, citations] = await Promise.all([
-    getPaperFiles(paper.id).catch(() => []),
-    getAnnotations(paper.id).catch(() => []),
-    getCollectionTree().catch(() => [] as CollectionNode[]),
-    listProjects().catch(() => [] as Project[]),
-    getReferences(paper.id).catch(() => ({ items: [], hasMore: false })),
-    getCitations(paper.id).catch(() => ({ items: [], hasMore: false })),
-  ]);
+  const [files, snapshots, annotations, collections, projects, references, citations] =
+    await Promise.all([
+      getPaperFiles(paper.id).catch(() => []),
+      getPaperSnapshots(paper.id).catch(() => [] as WebSnapshot[]),
+      getAnnotations(paper.id).catch(() => []),
+      getCollectionTree().catch(() => [] as CollectionNode[]),
+      listProjects().catch(() => [] as Project[]),
+      getReferences(paper.id).catch(() => ({ items: [], hasMore: false })),
+      getCitations(paper.id).catch(() => ({ items: [], hasMore: false })),
+    ]);
   const collectionMap = flatten(collections);
   const collectionNames = collectionMap;
+
+  // 网页条目的快照：主版本在前，其余（重新抓取的旧版本）按服务端顺序附后
+  const isWeb = paper.kind === "web";
+  const orderedSnapshots = [...snapshots].sort(
+    (left, right) => Number(right.isPrimary) - Number(left.isPrimary),
+  );
+  const primarySnapshot = orderedSnapshots[0] ?? null;
+  const olderSnapshots = orderedSnapshots.slice(1);
+  const snapshotUrl = primarySnapshot ? (primarySnapshot.finalUrl ?? primarySnapshot.url) : null;
+  const snapshotDomain = domainOf(snapshotUrl);
 
   // 项目归属 = 关联集合（含子集合）∪ 单独置顶；只有置顶的可从论文侧移除。
   // 集合树用来把项目关联的父集合展开成子树，否则子集合里的论文会被误判为“未加入”。
@@ -191,7 +210,10 @@ export default async function PaperPage({
     references.items.length === 0 &&
     citations.items.length === 0;
   const emptyRecords = [
-    { Icon: FileText, label: t("files"), empty: t("noFiles") },
+    // 有网页快照时「还没有 PDF」是噪音：快照卡片已经说明了附件情况
+    ...(snapshots.length > 0
+      ? []
+      : [{ Icon: FileText, label: t("files"), empty: t("noFiles") }]),
     { Icon: MessageSquareText, label: t("annotations"), empty: t("noAnnotations") },
     { Icon: BookMarked, label: t("references"), empty: t("noReferences") },
     { Icon: Quote, label: t("citations"), empty: t("noCitations") },
@@ -212,6 +234,22 @@ export default async function PaperPage({
             <>
               <span aria-hidden>·</span>
               <span className="min-w-0">{venueLine(paper.venue)}</span>
+            </>
+          )}
+          {!paper.venue && snapshotUrl && snapshotDomain && (
+            <>
+              <span aria-hidden>·</span>
+              <a
+                href={snapshotUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={snapshotUrl}
+                className="inline-flex min-w-0 items-center gap-1 underline decoration-border underline-offset-2 transition-colors hover:text-foreground hover:decoration-foreground"
+              >
+                <Globe className="size-3 shrink-0" />
+                <span className="truncate">{snapshotDomain}</span>
+                <ExternalLink className="size-3 shrink-0" />
+              </a>
             </>
           )}
         </div>
@@ -247,7 +285,7 @@ export default async function PaperPage({
             </span>
           )}
           <span className="flex items-center gap-1.5 sm:ml-auto">
-            {files.length > 0 && (
+            {(files.length > 0 || snapshots.length > 0) && (
               <Link
                 href={`/library/papers/${paper.id}/read`}
                 data-slot="button"
@@ -271,13 +309,111 @@ export default async function PaperPage({
 
       <PaperActions
         paper={paper}
-        hasFile={files.length > 0}
+        hasFile={files.length > 0 || snapshots.length > 0}
         collections={collections}
         projects={projects}
       />
 
       <div className="grid gap-4 lg:grid-cols-[1fr_260px]">
         <div className="space-y-4">
+          {isWeb && (
+            <section className="rounded-xl border bg-library-surface p-4">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">{t("webSnapshots")}</h3>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {snapshots.length}
+                  </span>
+                  <SnapshotUpload paperId={paper.id} />
+                </div>
+              </div>
+              {primarySnapshot ? (
+                <div className="space-y-2">
+                  <div className="rounded-md border bg-muted/20 px-2.5 py-2">
+                    <p className="line-clamp-2 text-sm font-medium">
+                      {primarySnapshot.title ?? snapshotDomain ?? paper.title}
+                    </p>
+                    {snapshotUrl && (
+                      <a
+                        href={snapshotUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={snapshotUrl}
+                        className="mt-0.5 block truncate font-mono text-xs text-muted-foreground underline decoration-border underline-offset-2 transition-colors hover:text-foreground hover:decoration-foreground"
+                      >
+                        {snapshotUrl}
+                      </a>
+                    )}
+                    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                      <span>{shortDate(primarySnapshot.fetchedAt ?? primarySnapshot.createdAt)}</span>
+                      <span aria-hidden>·</span>
+                      <span className="tabular-nums">
+                        {t("webChars", { count: primarySnapshot.charCount })}
+                      </span>
+                      <span aria-hidden>·</span>
+                      <span>{t(`snapshotText_${primarySnapshot.textStatus}`)}</span>
+                      <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+                        {t("webPrimary")}
+                      </span>
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <Link
+                        href={`/library/papers/${paper.id}/read`}
+                        data-slot="button"
+                        className={buttonVariants({ variant: "outline", size: "xs" })}
+                      >
+                        <BookOpen data-icon="inline-start" /> {t("read")}
+                      </Link>
+                      <a
+                        href={`/api/library/snapshots/${primarySnapshot.id}/content`}
+                        download
+                        data-slot="button"
+                        className={buttonVariants({ variant: "ghost", size: "xs" })}
+                      >
+                        <Download data-icon="inline-start" /> {t("downloadHtml")}
+                      </a>
+                    </div>
+                  </div>
+                  {olderSnapshots.length > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-xs text-muted-foreground">
+                        {t("webVersions", { count: olderSnapshots.length })}
+                      </p>
+                      {olderSnapshots.map((snapshot) => (
+                        <div
+                          key={snapshot.id}
+                          className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs"
+                        >
+                          <span className="tabular-nums text-muted-foreground">
+                            {shortDate(snapshot.fetchedAt ?? snapshot.createdAt)}
+                          </span>
+                          <span className="tabular-nums text-muted-foreground">
+                            {t("webChars", { count: snapshot.charCount })}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {t(`snapshotText_${snapshot.textStatus}`)}
+                          </span>
+                          <a
+                            href={`/api/library/snapshots/${snapshot.id}/content`}
+                            download
+                            className="ml-auto underline decoration-border underline-offset-4 transition-colors hover:text-foreground"
+                          >
+                            {t("downloadHtml")}
+                          </a>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-1 text-xs text-muted-foreground">
+                  <p>{t("webNoSnapshot")}</p>
+                  <p className="text-muted-foreground/70">{t("webSaveHint")}</p>
+                </div>
+              )}
+            </section>
+          )}
+
           <section className="rounded-xl border bg-library-surface p-4">
             <h3 className="mb-2 text-sm font-semibold">{t("abstract")}</h3>
             {paper.abstract ? (

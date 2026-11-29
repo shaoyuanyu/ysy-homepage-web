@@ -7,6 +7,7 @@ import {
   FileText,
   FlaskConical,
   FolderCog,
+  Globe,
   MessageSquareText,
   Star,
   Upload,
@@ -74,7 +75,11 @@ export function PaperMeta({
         )}
         <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <TopicTags tags={paper.tags} limit={1} linkable={linkable} wrap />
-          <FileCount pdfs={paper.counts.pdfFiles} annotations={paper.counts.annotations} />
+          <FileCount
+            pdfs={paper.counts.pdfFiles}
+            snapshots={paper.counts.webSnapshots}
+            annotations={paper.counts.annotations}
+          />
           {showStaged && paper.staged && <StagedMark />}
         </div>
       </div>
@@ -88,7 +93,11 @@ export function PaperMeta({
         </span>
       )}
       <TopicTags tags={paper.tags} limit={1} linkable={linkable} />
-      <FileCount pdfs={paper.counts.pdfFiles} annotations={paper.counts.annotations} />
+      <FileCount
+        pdfs={paper.counts.pdfFiles}
+        snapshots={paper.counts.webSnapshots}
+        annotations={paper.counts.annotations}
+      />
       {showStaged && paper.staged && <StagedMark />}
     </div>
   );
@@ -374,15 +383,29 @@ export function VenueCell({ paper, compact = false }: { paper: PaperSummary; com
   );
 }
 
-function FileCount({ pdfs, annotations }: { pdfs: number; annotations: number }) {
+function FileCount({
+  pdfs,
+  snapshots = 0,
+  annotations,
+}: {
+  pdfs: number;
+  /** kind=web 的 HTML 快照数；论文条目为 0，不占位 */
+  snapshots?: number;
+  annotations: number;
+}) {
   const t = useTranslations("library");
-  // 没有 PDF / 批注时留白：整列 0 只会把「没有」重复 14 次，反而看不出谁有
-  if (pdfs === 0 && annotations === 0) return null;
+  // 没有 PDF / 快照 / 批注时留白：整列 0 只会把「没有」重复 14 次，反而看不出谁有
+  if (pdfs === 0 && snapshots === 0 && annotations === 0) return null;
   return (
     <span className="inline-flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
       {annotations > 0 && (
         <span className="inline-flex items-center gap-0.5" title={`${t("annotations")} ${annotations}`}>
           <MessageSquareText className="size-3.5" /> {annotations}
+        </span>
+      )}
+      {snapshots > 0 && (
+        <span className="inline-flex items-center gap-0.5" title={`${t("webSnapshots")} ${snapshots}`}>
+          <Globe className="size-3.5" /> {snapshots}
         </span>
       )}
       {pdfs > 0 && (
@@ -801,6 +824,11 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
                 {paper.counts.pdfFiles > 0 && (
                   <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
                     <FileText className="size-3.5" /> {paper.counts.pdfFiles}
+                  </span>
+                )}
+                {paper.counts.webSnapshots > 0 && (
+                  <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
+                    <Globe className="size-3.5" /> {paper.counts.webSnapshots}
                   </span>
                 )}
                 {paper.counts.annotations > 0 && (

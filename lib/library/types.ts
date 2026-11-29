@@ -7,6 +7,8 @@ export type PaperKind =
   | "thesis"
   | "tech_report"
   | "dataset"
+  /** 独立网页（博客/文档/新闻），与论文平级，靠 HTML 快照存档 */
+  | "web"
   | "other";
 
 export type ReadingStatus = "unread" | "queued" | "reading" | "read" | "skimmed";
@@ -68,6 +70,8 @@ export interface PaperState {
 
 export interface PaperCounts {
   pdfFiles: number;
+  /** kind=web 的 HTML 快照数；论文条目恒为 0 */
+  webSnapshots: number;
   annotations: number;
   citedBy: number;
 }
@@ -178,6 +182,47 @@ export interface PdfFile {
   createdAt: string;
 }
 
+/** kind=web 的 HTML 快照：`pdf_file` 的镜像。原始 HTML 是存档本体，
+ *  正文抽取结果（`textStatus` / `charCount`）供阅读与全文检索使用。
+ *  ⚠ `empty` 表示 HTML 解析成功但没有可读正文（JS 渲染壳或登录墙），
+ *  快照本身仍是有效存档——不要当成失败。 */
+export type SnapshotTextStatus = "pending" | "extracted" | "empty" | "failed";
+
+export interface WebSnapshot {
+  id: string;
+  paperId: string;
+  /** 导入时请求的 URL */
+  url: string;
+  /** 实际落地的 URL（重定向 / canonical），正文与下载都以它为准 */
+  finalUrl: string | null;
+  title: string | null;
+  description: string | null;
+  siteName: string | null;
+  httpStatus: number | null;
+  contentType: string | null;
+  byteSize: number;
+  mime: string;
+  originalFilename: string | null;
+  textStatus: SnapshotTextStatus;
+  textLanguage: string | null;
+  charCount: number;
+  isPrimary: boolean;
+  fetchedAt: string | null;
+  createdAt: string;
+}
+
+/** `GET /snapshots/{id}/text`：按字符窗口切的正文，`nextOffset` 用于续读。 */
+export interface WebSnapshotText {
+  snapshotId: string;
+  textStatus: SnapshotTextStatus;
+  url: string;
+  title: string | null;
+  charCount: number;
+  text: string;
+  truncated: boolean;
+  nextOffset: number | null;
+}
+
 export interface Annotation {
   id: string;
   paperId: string;
@@ -262,8 +307,12 @@ export interface Meta {
 export interface SearchHit {
   paperId: string;
   paperTitle: string;
-  fileId: string;
-  page: number;
+  /** 命中来自 PDF 页还是网页快照正文；`page` 只有 PDF 有 */
+  source: "pdf" | "web";
+  fileId: string | null;
+  snapshotId: string | null;
+  page: number | null;
+  url: string | null;
   snippet: string;
 }
 
@@ -357,6 +406,26 @@ export interface PdfImportCreated {
   jobId: string | null;
   created: boolean;
   title: string;
+  warnings: string[];
+}
+
+/** `POST /imports/web`：抓取网页并留档，`created=false` 表示命中了已有条目。
+ *  Web 导入不是后台 job，直接返回结果，不走导入历史。 */
+export interface WebImportCreated {
+  paperId: string;
+  snapshotId: string | null;
+  created: boolean;
+  title: string;
+  url: string;
+  finalUrl: string | null;
+  textStatus: SnapshotTextStatus | null;
+  charCount: number;
+  warnings: string[];
+}
+
+/** `POST /papers/{ref}/snapshots`：上传浏览器另存的 HTML（JS 渲染页的补救路径）。 */
+export interface WebSnapshotUploadCreated {
+  snapshot: WebSnapshot;
   warnings: string[];
 }
 
