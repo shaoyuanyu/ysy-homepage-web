@@ -13,6 +13,9 @@ export type PaperKind =
 
 export type ReadingStatus = "unread" | "queued" | "reading" | "read" | "skimmed";
 
+/** 论文归属（paperdb `PaperOwnership`）：本人论文 / 同组论文。null = 未标记。 */
+export type PaperOwnership = "self" | "group";
+
 export interface VenueRef {
   id: string;
   kind: string;
@@ -66,6 +69,8 @@ export interface PaperState {
   progressPage: number | null;
   starred: boolean;
   archived: boolean;
+  /** 手动归属标记；null 表示未标记（不按作者自动推断） */
+  ownership: PaperOwnership | null;
 }
 
 export interface PaperCounts {

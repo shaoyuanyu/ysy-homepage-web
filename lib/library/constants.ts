@@ -9,6 +9,12 @@
  */
 export const READING_STATUSES = ["unread", "queued", "reading", "read", "skimmed"] as const;
 
+/** 论文归属（paperdb `PaperOwnership`）：本人 / 同组。互斥，手动标记。 */
+export const PAPER_OWNERSHIPS = ["self", "group"] as const;
+
+/** 列表筛选的归属档位：在两类标记之外再给「未标记」一档。 */
+export const OWNERSHIP_FILTERS = [...PAPER_OWNERSHIPS, "none"] as const;
+
 /** paperdb `PaperKind` 的 UI 选项。⚠ 后端没有 `book`（只有 `book_chapter`）。 */
 export const PAPER_KINDS = [
   "conference",

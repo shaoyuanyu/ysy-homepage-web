@@ -17,8 +17,8 @@ import {
   uploadPdf,
   waitForJob,
 } from "@/lib/library/client";
-import { READING_STATUSES } from "@/lib/library/constants";
-import type { CollectionNode, PaperDetail, Project } from "@/lib/library/types";
+import { OWNERSHIP_FILTERS, READING_STATUSES } from "@/lib/library/constants";
+import type { CollectionNode, PaperDetail, PaperOwnership, Project } from "@/lib/library/types";
 import { cn } from "@/lib/utils";
 import { isImeComposing } from "@/lib/utils/ime";
 
@@ -51,11 +51,13 @@ export function PaperActions({
   const [organizeOpen, setOrganizeOpen] = useState(false);
   const [status, setStatus] = useState(paper.state.status);
   const [rating, setRating] = useState<number | null>(paper.state.rating);
+  const [ownership, setOwnership] = useState<PaperOwnership | null>(paper.state.ownership);
 
   useEffect(() => {
     setStatus(paper.state.status);
     setRating(paper.state.rating);
-  }, [paper.state.status, paper.state.rating]);
+    setOwnership(paper.state.ownership);
+  }, [paper.state.status, paper.state.rating, paper.state.ownership]);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -90,9 +92,19 @@ export function PaperActions({
     if (!(await updateState({ rating: next }))) setRating(previous);
   };
 
+  const changeOwnership = async (next: string) => {
+    const previous = ownership;
+    setOwnership(next === "none" ? null : (next as PaperOwnership));
+    if (!(await updateState({ ownership: next }))) setOwnership(previous);
+  };
+
   const statusItems = READING_STATUSES.map((item) => ({
     value: item,
     label: t(`status_${item}`),
+  }));
+  const ownershipItems = OWNERSHIP_FILTERS.map((value) => ({
+    value,
+    label: t(`ownership_${value}`),
   }));
   const ratingItems = [
     { value: "none", label: t("noRating") },
@@ -125,6 +137,30 @@ export function PaperActions({
   return (
     <div className="rounded-xl border bg-card/40 px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-0.5 hidden text-xs text-muted-foreground sm:inline">{t("ownership")}</span>
+          <Select
+            items={ownershipItems}
+            value={ownership ?? "none"}
+            onValueChange={(next) => {
+              if (next) void changeOwnership(next);
+            }}
+          >
+            <SelectTrigger disabled={busy} className={controlClass} aria-label={t("ownership")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="start">
+              {ownershipItems.map((item) => (
+                <SelectItem key={item.value} value={item.value} label={item.label}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <span aria-hidden className="hidden h-5 w-px bg-border sm:block" />
+
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="mr-0.5 hidden text-xs text-muted-foreground sm:inline">{t("readingGroup")}</span>
           <Select

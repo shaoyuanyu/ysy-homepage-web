@@ -92,6 +92,7 @@ export function listPapers(params: {
   venueId?: string;
   starred?: boolean;
   unfiled?: boolean;
+  ownership?: string;
   includeStaged?: boolean;
   filter?: string;
   sort?: string;
@@ -120,6 +121,7 @@ export function getProjectPapers(
     kind?: string;
     starred?: boolean;
     unfiled?: boolean;
+    ownership?: string;
     sort?: string;
     limit?: number;
     cursor?: string;

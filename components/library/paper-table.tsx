@@ -23,13 +23,14 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { OrganizeDialog } from "@/components/library/organize-dialog";
+import { OwnershipBadge } from "@/components/library/ownership-badge";
 import { PaperMembershipLine } from "@/components/library/paper-membership-line";
 import { buttonVariants } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Link } from "@/lib/i18n/navigation";
 import { LibraryApiError, libraryApi } from "@/lib/library/client";
 import { authorLine, casLevel, ccfLevel, compactDate, venueShort } from "@/lib/library/format";
-import { READING_STATUSES } from "@/lib/library/constants";
+import { OWNERSHIP_FILTERS, READING_STATUSES } from "@/lib/library/constants";
 import {
   buildCollectionSubtrees,
   collectPaperMemberships,
@@ -74,6 +75,7 @@ export function PaperMeta({
           </span>
         )}
         <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <OwnershipBadge ownership={paper.state.ownership} />
           <TopicTags tags={paper.tags} limit={1} linkable={linkable} wrap />
           <FileCount
             pdfs={paper.counts.pdfFiles}
@@ -87,6 +89,7 @@ export function PaperMeta({
   }
   return (
     <div className="mt-1 flex min-w-0 items-center gap-x-2.5 text-xs text-muted-foreground">
+      <OwnershipBadge ownership={paper.state.ownership} />
       {authors !== "—" && (
         <span className="min-w-0 flex-1 truncate" title={authorLine(paper.authors, 12)}>
           {authors}
@@ -610,6 +613,30 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
               ))}
             </SelectContent>
           </Select>
+          <Select
+            items={OWNERSHIP_FILTERS.map((value) => ({
+              value,
+              label: t(`ownership_${value}`),
+            }))}
+            value={null}
+            onValueChange={(next) => {
+              if (next) void bulk({ state: { ownership: next } });
+            }}
+          >
+            <SelectTrigger
+              aria-label={t("ownership")}
+              className="h-7 w-fit gap-1 rounded-md border border-border bg-background px-2 py-0 text-xs shadow-none hover:bg-accent data-[size=default]:h-7 dark:bg-background dark:hover:bg-accent [&_svg]:!size-3.5"
+            >
+              <SelectValue placeholder={t("ownership")} />
+            </SelectTrigger>
+            <SelectContent align="start">
+              {OWNERSHIP_FILTERS.map((value) => (
+                <SelectItem key={value} value={value} label={t(`ownership_${value}`)}>
+                  {t(`ownership_${value}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <button
             type="button"
             disabled={busy}
@@ -819,6 +846,7 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
                 </span>
               </Link>
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <OwnershipBadge ownership={paper.state.ownership} />
                 <StatusSelect paper={paper} />
                 {paper.state.rating && <RatingCell rating={paper.state.rating} />}
                 {paper.counts.pdfFiles > 0 && (

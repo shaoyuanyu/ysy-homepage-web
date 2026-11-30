@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useLibraryOrganize } from "@/components/library/library-organize-context";
-import { PAPER_KINDS, READING_STATUSES } from "@/lib/library/constants";
+import { OWNERSHIP_FILTERS, PAPER_KINDS, READING_STATUSES } from "@/lib/library/constants";
 import { flattenCollections } from "@/lib/library/projects";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +23,7 @@ export type ViewFilter = {
 const FIELD_OPTIONS = [
   "q",
   "status",
+  "ownership",
   "kind",
   "year",
   "rating",
@@ -37,6 +38,7 @@ const FIELD_OPTIONS = [
 const OPS: Record<string, string[]> = {
   q: ["contains"],
   status: ["eq", "ne"],
+  ownership: ["eq", "ne"],
   kind: ["eq"],
   year: ["eq", "gte", "lte"],
   rating: ["gte", "lte"],
@@ -132,7 +134,11 @@ export function ViewFilterEditor({
         const next = { ...row, ...patch };
         if (patch.field && patch.field !== row.field) {
           next.op = OPS[patch.field]?.[0] ?? "eq";
-          next.value = BOOL_FIELDS.has(patch.field) ? "true" : "";
+          next.value = BOOL_FIELDS.has(patch.field)
+            ? "true"
+            : patch.field === "ownership"
+              ? "self"
+              : "";
         }
         if (patch.op && (patch.op === "eq" || patch.op === "ne") && BOOL_FIELDS.has(next.field)) {
           next.value = "true";
@@ -157,6 +163,29 @@ export function ViewFilterEditor({
             {READING_STATUSES.map((status) => (
               <SelectItem key={status} value={status} label={t(`status_${status}`)}>
                 {t(`status_${status}`)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      );
+    }
+    if (row.field === "ownership") {
+      return (
+        <Select
+          items={OWNERSHIP_FILTERS.map((value) => ({
+            value,
+            label: t(`ownership_${value}`),
+          }))}
+          value={row.value}
+          onValueChange={(next) => update(index, { value: next ?? "" })}
+        >
+          <SelectTrigger className="h-8 w-full" aria-label={t("ownership")}>
+            <SelectValue placeholder={t("ownership")} />
+          </SelectTrigger>
+          <SelectContent>
+            {OWNERSHIP_FILTERS.map((value) => (
+              <SelectItem key={value} value={value} label={t(`ownership_${value}`)}>
+                {t(`ownership_${value}`)}
               </SelectItem>
             ))}
           </SelectContent>

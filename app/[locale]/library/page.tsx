@@ -7,7 +7,7 @@ import { PaperTable } from "@/components/library/paper-table";
 import { ProjectAddPapersButton } from "@/components/library/project-add-papers";
 import { RetryButton } from "@/components/library/retry-button";
 import { buttonVariants } from "@/components/ui/button";
-import { READING_STATUSES } from "@/lib/library/constants";
+import { OWNERSHIP_FILTERS, READING_STATUSES } from "@/lib/library/constants";
 import { Link } from "@/lib/i18n/navigation";
 import {
   PaperdbError,
@@ -68,6 +68,12 @@ export default async function LibraryPage({ searchParams }: { searchParams: Sear
       : undefined;
   const starred = one(params.starred) === "1";
   const unfiled = one(params.unfiled) === "1";
+  // 只接受服务端认识的归属值；手改 URL 里写错时忽略，而不是让整页 422。
+  const rawOwnership = one(params.ownership);
+  const ownership =
+    rawOwnership && (OWNERSHIP_FILTERS as readonly string[]).includes(rawOwnership)
+      ? rawOwnership
+      : undefined;
   const kind = one(params.kind);
   const year = one(params.year);
   const rawSort = one(params.sort);
@@ -106,6 +112,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Sear
         kind,
         starred: starred || undefined,
         unfiled: unfiled || undefined,
+        ownership,
         year: year ? Number(year) : undefined,
         sort,
         cursor,
@@ -120,6 +127,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Sear
         kind,
         starred: starred || undefined,
         unfiled: unfiled || undefined,
+        ownership,
         year: year ? Number(year) : undefined,
         sort,
         cursor,
@@ -133,6 +141,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Sear
         kind,
         starred: starred || undefined,
         unfiled: unfiled || undefined,
+        ownership,
         year: year ? Number(year) : undefined,
         sort,
         cursor,
@@ -147,6 +156,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Sear
         heading = activeCollection?.name ?? t("collection");
       }
       if (status) heading = `${heading} · ${t(`status_${status}`)}`;
+      if (ownership) heading = `${heading} · ${t(`ownership_${ownership}`)}`;
     }
   } catch (caught) {
     if (caught instanceof PaperdbError && caught.status === 404) {
@@ -158,7 +168,9 @@ export default async function LibraryPage({ searchParams }: { searchParams: Sear
   }
 
   // 有关键字/筛选条件时，空结果不能提示「还没有文献」（会误导成库是空的）
-  const hasFilters = Boolean(q || collection || tag || status || kind || year || starred || unfiled || view);
+  const hasFilters = Boolean(
+    q || collection || tag || status || kind || year || starred || unfiled || ownership || view,
+  );
 
   // cursor 分页只能向前；trail 记录走过的 cursor，才能让「上一页」真的回上一页。
   // 只有当前页不是第一页时才有上一页，此时 trail 至少有一个元素。

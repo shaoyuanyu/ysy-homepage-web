@@ -19,6 +19,7 @@ import { PaperCollections } from "@/components/library/paper-collections";
 import { DeletePaperButton } from "@/components/library/delete-paper-button";
 import { PaperDuplicatesDialog } from "@/components/library/paper-duplicates-dialog";
 import { PaperMetadataDialog } from "@/components/library/paper-metadata-dialog";
+import { OwnershipBadge } from "@/components/library/ownership-badge";
 import { PaperProjects } from "@/components/library/paper-projects";
 import { PaperTags } from "@/components/library/paper-tags";
 import { SnapshotUpload } from "@/components/library/snapshot-upload";
@@ -260,6 +261,7 @@ export default async function PaperPage({
           <p className="text-sm text-muted-foreground">{authorLine(paper.authors, 20)}</p>
         )}
         <div className="flex flex-wrap items-center gap-1.5">
+          <OwnershipBadge ownership={paper.state.ownership} />
           {paper.evaluation.ccf && (
             <span
               className={cn(

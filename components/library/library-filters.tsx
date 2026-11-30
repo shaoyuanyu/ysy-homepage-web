@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/components/ui/toast";
 import { useLibraryOrganize } from "@/components/library/library-organize-context";
 import { LibraryApiError, libraryApi } from "@/lib/library/client";
-import { PAPER_KINDS, READING_STATUSES } from "@/lib/library/constants";
+import { OWNERSHIP_FILTERS, PAPER_KINDS, READING_STATUSES } from "@/lib/library/constants";
 import { flattenCollections } from "@/lib/library/projects";
 import type { TagNode } from "@/lib/library/types";
 
@@ -78,6 +78,10 @@ function filterFromSearch(params: URLSearchParams): ViewRule[] {
   if (q) rules.push({ field: "q", op: "contains", value: q });
   const status = params.get("status");
   if (status) rules.push({ field: "status", op: "eq", value: status });
+  const ownership = params.get("ownership");
+  if (ownership && (OWNERSHIP_FILTERS as readonly string[]).includes(ownership)) {
+    rules.push({ field: "ownership", op: "eq", value: ownership });
+  }
   const kind = params.get("kind");
   if (kind) rules.push({ field: "kind", op: "eq", value: kind });
   const year = params.get("year");
@@ -117,6 +121,7 @@ function SaveViewButton({ rules }: { rules: ViewRule[] }) {
     const value = Array.isArray(rule.value) ? rule.value.join(", ") : String(rule.value);
     if (rule.field === "q") return `${t("searchPlaceholder")}: ${value}`;
     if (rule.field === "status") return `${t("status")}: ${t(`status_${value}`)}`;
+    if (rule.field === "ownership") return `${t("ownership")}: ${t(`ownership_${value}`)}`;
     if (rule.field === "kind") return `${t("kind")}: ${t(`kind_${value}`)}`;
     if (rule.field === "collection")
       return `${t("collections")}: ${Array.isArray(rule.value) ? rule.value.map(collectionName).join(", ") : value}`;
@@ -248,8 +253,8 @@ export function LibraryFilters() {
   };
 
   // 集合/项目/视图/标签是「当前在看什么」，不是筛选条件：清除筛选不能把
-  // 用户从集合/项目里踢出去。q/status/kind/year/starred/unfiled 才是可清的筛选。
-  const filterKeys = ["q", "status", "kind", "year", "starred", "unfiled"];
+  // 用户从集合/项目里踢出去。q/status/ownership/kind/year/starred/unfiled 才是可清的筛选。
+  const filterKeys = ["q", "status", "ownership", "kind", "year", "starred", "unfiled"];
   const hasClearable = filterKeys.some((key) => searchParams.has(key));
   const viewRules = filterFromSearch(searchParams);
   const canSaveView = !searchParams.has("project") && !searchParams.has("view");
@@ -262,6 +267,12 @@ export function LibraryFilters() {
   // 已生效的筛选（URL 为准，不是输入框里的草稿）做成可单独移除的 chip
   const appliedQuery = searchParams.get("q")?.trim();
   const appliedStatus = searchParams.get("status");
+  const rawOwnership = searchParams.get("ownership");
+  // 与 page.tsx 同一条白名单：URL 写错时不显示一个筛不出来的 chip。
+  const appliedOwnership =
+    rawOwnership && (OWNERSHIP_FILTERS as readonly string[]).includes(rawOwnership)
+      ? rawOwnership
+      : null;
   const appliedKind = searchParams.get("kind");
   const chips: { key: string; label: string; value: string; onClear: () => void }[] = [];
   if (appliedQuery) {
@@ -281,6 +292,14 @@ export function LibraryFilters() {
       label: t("status"),
       value: t(`status_${appliedStatus}`),
       onClear: () => setParam("status", ""),
+    });
+  }
+  if (appliedOwnership) {
+    chips.push({
+      key: "ownership",
+      label: t("ownership"),
+      value: t(`ownership_${appliedOwnership}`),
+      onClear: () => setParam("ownership", ""),
     });
   }
   if (appliedKind) {
@@ -342,6 +361,18 @@ export function LibraryFilters() {
               })),
             ]}
             onChange={(value) => setParam("status", value)}
+          />
+          <FilterSelect
+            label={t("ownership")}
+            value={appliedOwnership ?? ""}
+            items={[
+              { value: ALL, label: t("ownershipAll") },
+              ...OWNERSHIP_FILTERS.map((value) => ({
+                value,
+                label: t(`ownership_${value}`),
+              })),
+            ]}
+            onChange={(value) => setParam("ownership", value)}
           />
           <FilterSelect
             label={t("kind")}
