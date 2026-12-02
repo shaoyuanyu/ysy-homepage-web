@@ -1,5 +1,5 @@
 {
-  "fetchedAt": "2026-12-01",
+  "fetchedAt": "2026-12-02",
   "source": "ccfddl/ccf-deadlines (allconf.yml)",
   "conferences": [
     {
@@ -739,7 +739,7 @@
           "place": "Guiyang, China / Online",
           "timeline": [
             {
-              "t": "2027-03-07 23:59:59"
+              "t": "2027-03-09 23:59:59"
             },
             {
               "t": "2027-05-14 23:59:59"
@@ -7206,11 +7206,11 @@
           "place": "Amsterdam, Netherlands",
           "timeline": [
             {
-              "t": "2026-11-15 23:59:59",
+              "t": "2026-11-01 23:59:59",
               "c": "Round 1"
             },
             {
-              "t": "2026-12-01 23:59:59",
+              "t": "2026-12-15 23:59:59",
               "c": "Round 2"
             }
           ]
@@ -8244,6 +8244,22 @@
             },
             {
               "t": "2026-02-26 23:59:59"
+            }
+          ]
+        },
+        {
+          "y": 2027,
+          "link": "https://conferences.miccai.org/2027/en/",
+          "tz": "America/Los_Angeles",
+          "date": "September 28-30, 2027",
+          "place": "Auckland, New Zealand",
+          "timeline": [
+            {
+              "k": "abstract",
+              "t": "2027-02-11 23:59:59"
+            },
+            {
+              "t": "2027-02-25 23:59:59"
             }
           ]
         }
