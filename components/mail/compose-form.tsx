@@ -857,6 +857,12 @@ export function ComposeForm() {
    * 写邮件附件预览（2026-10-29 用户要求）：把内存里的 base64 变成 Blob URL，在新标签页
    * 打开。PDF / 图片 / 文本由浏览器直接渲染；其它类型给一句提示（下载由浏览器决定）。
    * ⚠ URL.revokeObjectURL 延迟释放：立刻释放会让新标签页在加载前拿到一个失效的 URL。
+   * ⚠ 不能拿 `window.open(url, "_blank", "noopener,noreferrer")` 的返回值判断是否被
+   * 拦截——windowFeatures 里只要有 noopener（noreferrer 隐含 noopener），规范就规定返回
+   * null（MDN：noopener「and returns null」；2026-12-02 Chrome 实测同样是 null）。标签页
+   * 明明打开了却被当成「被拦截」：弹错误提示，还会顺手 revoke 掉刚开的预览。
+   * 要既保留可判空的引用、又不让新标签页摸到 opener：先开空白页，自己把 opener 断掉，
+   * 再导航到 Blob URL（空白页同源，可赋值；导航后 opener 仍为 null）。
    */
   const previewAttachment = useCallback(
     (a: SendAttachmentInput) => {
@@ -868,12 +874,18 @@ export function ComposeForm() {
       }
       const bytes = base64ToBytes(a.contentBase64);
       const url = URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type }));
-      const win = window.open(url, "_blank", "noopener,noreferrer");
+      const win = window.open("", "_blank");
       if (!win) {
         URL.revokeObjectURL(url);
         toast.add({ title: t("previewBlocked"), type: "error" });
         return;
       }
+      try {
+        win.opener = null;
+      } catch {
+        // 同源空白页不会抛；真抛了也别挡住预览本身
+      }
+      win.location.href = url;
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     },
     [t],
