@@ -1,5 +1,5 @@
 {
-  "fetchedAt": "2026-12-02",
+  "fetchedAt": "2026-12-03",
   "source": "ccfddl/ccf-deadlines (allconf.yml)",
   "conferences": [
     {
@@ -2483,7 +2483,7 @@
               "c": "Round 1"
             },
             {
-              "t": "2026-12-01 23:59:59",
+              "t": "2026-12-15 23:59:59",
               "c": "Round 2"
             }
           ]
@@ -4535,6 +4535,32 @@
           "timeline": [
             {
               "t": "2026-10-02 23:59:59"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "a": "FTC",
+      "n": "Future Technologies Conference",
+      "l": "",
+      "f": "交叉/综合/新兴",
+      "d": "https://dblp.org/db/conf/ftc/",
+      "years": [
+        {
+          "y": 2027,
+          "link": "https://saiconference.com/FTC",
+          "tz": "Etc/GMT+12",
+          "date": "October 14-15, 2027",
+          "place": "Nice, France",
+          "timeline": [
+            {
+              "t": "2026-12-15 23:59:59",
+              "c": "Round 1"
+            },
+            {
+              "t": "2027-01-15 23:59:59",
+              "c": "Round 2"
             }
           ]
         }
@@ -10397,7 +10423,7 @@
               "c": "Round 1"
             },
             {
-              "t": "2026-12-01 23:59:59",
+              "t": "2026-12-15 23:59:59",
               "c": "Round 2"
             }
           ]
@@ -10590,6 +10616,22 @@
             },
             {
               "t": "2026-04-08 23:59:59"
+            }
+          ]
+        },
+        {
+          "y": 2027,
+          "link": "https://sc27.supercomputing.org/",
+          "tz": "Etc/GMT+12",
+          "date": "November 14-19, 2027",
+          "place": "Denver, Colorado, USA",
+          "timeline": [
+            {
+              "k": "abstract",
+              "t": "2027-03-25 23:59:59"
+            },
+            {
+              "t": "2027-04-01 23:59:59"
             }
           ]
         }
