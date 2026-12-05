@@ -1437,6 +1437,31 @@
               "c": "Cycle 2"
             }
           ]
+        },
+        {
+          "y": 2027,
+          "link": "https://www.sigsac.org/ccs/CCS2027/",
+          "tz": "Etc/GMT+12",
+          "date": "October 11-15, 2027",
+          "place": "Atlanta, USA",
+          "timeline": [
+            {
+              "k": "abstract",
+              "t": "2027-01-11 23:59:59"
+            },
+            {
+              "t": "2027-01-15 23:59:59",
+              "c": "Cycle 1"
+            },
+            {
+              "k": "abstract",
+              "t": "2027-04-12 23:59:59"
+            },
+            {
+              "t": "2027-04-19 23:59:59",
+              "c": "Cycle 2"
+            }
+          ]
         }
       ]
     },
