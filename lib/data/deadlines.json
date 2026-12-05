@@ -1,5 +1,5 @@
 {
-  "fetchedAt": "2026-12-04",
+  "fetchedAt": "2026-12-05",
   "source": "ccfddl/ccf-deadlines (allconf.yml)",
   "conferences": [
     {
@@ -1521,6 +1521,39 @@
       ]
     },
     {
+      "a": "CHASE",
+      "n": "'IEEE/ACM Conference on Connected Health: Applications, Systems and",
+      "l": "",
+      "f": "交叉/综合/新兴",
+      "d": "https://dblp.org/db/conf/chase/",
+      "years": [
+        {
+          "y": 2026,
+          "link": "https://conferences.computer.org/chase2026/",
+          "tz": "Etc/GMT+12",
+          "date": "August 4-6, 2026",
+          "place": "Pittsburgh, PA, USA",
+          "timeline": [
+            {
+              "t": "2026-02-16 23:59:59"
+            }
+          ]
+        },
+        {
+          "y": 2027,
+          "link": "https://conferences.computer.org/chase2027/",
+          "tz": "Etc/GMT+12",
+          "date": "Early August, 2027",
+          "place": "Chapel Hill, NC, USA",
+          "timeline": [
+            {
+              "t": "2027-01-31 23:59:59"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "a": "CHES",
       "n": "International Conference on Cryptographic Hardware and Embedded Systems",
       "l": "B",
@@ -2253,7 +2286,7 @@
           "place": "Tokyo, Japan",
           "timeline": [
             {
-              "t": "2026-12-05 23:59:59"
+              "t": "2026-12-12 23:59:59"
             }
           ]
         }
@@ -2897,6 +2930,27 @@
             },
             {
               "t": "2027-01-18 23:59:59"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "a": "DSC",
+      "n": "International Conference on Data Science in Cyberspace",
+      "l": "",
+      "f": "数据库/数据挖掘/内容检索",
+      "d": "https://dblp.org/db/conf/dsc/",
+      "years": [
+        {
+          "y": 2026,
+          "link": "https://dsc.pcl.ac.cn/2026/",
+          "tz": "Etc/GMT+12",
+          "date": "November 6-8, 2026",
+          "place": "Qingdao, China",
+          "timeline": [
+            {
+              "t": "2026-09-05 23:59:59"
             }
           ]
         }
