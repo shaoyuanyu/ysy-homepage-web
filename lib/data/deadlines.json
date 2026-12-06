@@ -1568,7 +1568,7 @@
           "y": 2027,
           "link": "https://conferences.computer.org/chase2027/",
           "tz": "Etc/GMT+12",
-          "date": "Early August, 2027",
+          "date": "August 2-5, 2027",
           "place": "Chapel Hill, NC, USA",
           "timeline": [
             {
@@ -3050,7 +3050,7 @@
           "y": 2027,
           "link": "https://2027.eacl.org/",
           "tz": "Etc/GMT+12",
-          "date": "March 9-14, 2027",
+          "date": "March 10-12, 2027",
           "place": "Athens, Greece",
           "timeline": [
             {
@@ -3161,7 +3161,12 @@
           "place": "Athens, Greece",
           "timeline": [
             {
-              "t": "2027-04-14 23:59:59"
+              "k": "abstract",
+              "t": "2027-04-26 23:59:59"
+            },
+            {
+              "t": "2027-04-30 23:59:59",
+              "c": "Main track; phase 1 notification June 11; author response June 26-30."
             }
           ]
         }
