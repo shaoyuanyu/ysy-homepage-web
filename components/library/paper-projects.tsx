@@ -3,13 +3,13 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Link2, X } from "lucide-react";
+import { Link2 } from "lucide-react";
 
+import { RailChip } from "@/components/library/rail-chip";
 import { toast } from "@/components/ui/toast";
-import { Link } from "@/lib/i18n/navigation";
 import { libraryApi } from "@/lib/library/client";
+import { errorText } from "@/lib/library/errors";
 import type { ProjectMembership } from "@/lib/library/projects";
-import { cn } from "@/lib/utils";
 
 /**
  * 论文详情右侧的「项目」成员列表（可移除）。
@@ -48,10 +48,7 @@ export function PaperProjects({
       router.refresh();
     } catch (caught) {
       setItems(previous);
-      toast.add({
-        title: caught instanceof Error && caught.message ? caught.message : t("actionFailed"),
-        type: "error",
-      });
+      toast.add({ title: errorText(caught, t), type: "error" });
     } finally {
       setBusy(null);
     }
@@ -65,51 +62,36 @@ export function PaperProjects({
     <div className="space-y-1.5">
       <div className="flex flex-wrap gap-1">
         {items.map((project) => {
-        // 同时经集合归属时，取消置顶不会让它离开项目，所以不给移除按钮
-        const removable = project.pinned && !project.viaCollection;
-        return (
-          <span
-            key={project.id}
-            className={cn(
-              "inline-flex items-center gap-0.5 rounded bg-muted pr-0.5",
-              busy === project.id && "opacity-50",
-            )}
-          >
-            <Link
+          // 同时经集合归属时，取消置顶不会让它离开项目，所以不给移除按钮
+          const removable = project.pinned && !project.viaCollection;
+          return (
+            <RailChip
+              key={project.id}
               href={`/library?project=${project.id}`}
               title={project.name}
-              className="max-w-40 truncate rounded-l px-1.5 py-0.5 hover:underline"
+              busy={busy === project.id}
+              disabled={busy !== null}
+              removeLabel={removable ? t("removeFromProject", { name: project.name }) : undefined}
+              onRemove={removable ? () => void remove(project.id) : undefined}
+              trailing={
+                removable ? undefined : (
+                  <span
+                    title={t("projectViaCollection")}
+                    className="inline-flex shrink-0 items-center gap-0.5 px-1 text-muted-foreground/70"
+                  >
+                    <Link2 className="size-3" aria-hidden />
+                    {t("organizeViaShort")}
+                  </span>
+                )
+              }
             >
               {project.name}
-            </Link>
-            {removable ? (
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => void remove(project.id)}
-                aria-label={t("removeFromProject", { name: project.name })}
-                title={t("removeFromProject", { name: project.name })}
-                className="rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none disabled:pointer-events-none"
-              >
-                <X className="size-3" aria-hidden />
-              </button>
-            ) : (
-              <span
-                title={t("projectViaCollection")}
-                className="inline-flex items-center gap-0.5 px-1 text-xs text-muted-foreground/70"
-              >
-                <Link2 className="size-3" aria-hidden />
-                {t("organizeViaShort")}
-              </span>
-            )}
-          </span>
-        );
-      })}
+            </RailChip>
+          );
+        })}
       </div>
       {items.some((project) => project.viaCollection) && (
-        <p className="text-xs leading-relaxed text-muted-foreground/70">
-          {t("organizeViaLocked")}
-        </p>
+        <p className="text-xs leading-5 text-muted-foreground/70">{t("organizeViaLocked")}</p>
       )}
     </div>
   );

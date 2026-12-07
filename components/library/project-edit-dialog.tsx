@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { Loader2, Pencil } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -16,7 +17,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
-import { LibraryApiError, libraryApi } from "@/lib/library/client";
+import { libraryApi } from "@/lib/library/client";
+import { errorText } from "@/lib/library/errors";
 import type { Project } from "@/lib/library/types";
 
 /** 项目元信息编辑：名称、描述、citekey 模板、导出是否含摘要。 */
@@ -65,9 +67,7 @@ export function ProjectEditDialog({
       onOpenChange(false);
       router.refresh();
     } catch (caught) {
-      setError(
-        caught instanceof LibraryApiError ? caught.message : t("actionFailed"),
-      );
+      setError(errorText(caught, t));
     } finally {
       setSaving(false);
     }
@@ -94,11 +94,11 @@ export function ProjectEditDialog({
           </label>
           <label className="block text-xs font-medium">
             {t("projectDescription")}
-            <textarea
+            <Textarea
               value={description}
               onChange={(event) => setDescription(event.target.value)}
               rows={3}
-              className="mt-1 w-full rounded-lg border-2 border-input bg-transparent p-2 text-sm leading-relaxed outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-input/30"
+              className="mt-1"
             />
           </label>
           <label className="block text-xs font-medium">

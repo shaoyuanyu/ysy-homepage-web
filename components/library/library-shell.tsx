@@ -1,35 +1,50 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
-  ChevronDown,
+  ChartColumn,
   ChevronRight,
   FlaskConical,
   Folder,
   FolderOpen,
-  Import,
-  Library,
+  Layers,
   Menu,
   Plus,
   Settings2,
   Star,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
-import { buttonVariants } from "@/components/ui/button";
 import { LibraryOrganizeProvider } from "@/components/library/library-organize-context";
+import {
+  LibraryManageProvider,
+  useLibraryManage,
+  type ManageKind,
+} from "@/components/library/library-manage-context";
+import { ProjectsManageDialog } from "@/components/library/projects-manage-dialog";
+import { StatusDot } from "@/components/library/status-dot";
+import { ViewsManageDialog } from "@/components/library/views-manage-dialog";
+import { WorkspacesManageDialog } from "@/components/library/workspaces-manage-dialog";
+import { buttonVariants } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Link } from "@/lib/i18n/navigation";
 import type {
   CollectionNode,
+  LibraryStats,
+  ReadingStatus,
   Meta,
   Project,
   ResearchWorkspace,
   SavedView,
   TagNode,
 } from "@/lib/library/types";
+import { READING_STATUSES } from "@/lib/library/constants";
+import { CONTAINER_WIDE } from "@/lib/layout/container";
 import { cn } from "@/lib/utils";
 
 interface LibraryShellProps {
@@ -39,22 +54,72 @@ interface LibraryShellProps {
   workspaces: ResearchWorkspace[];
   tags: TagNode[];
   meta: Meta | null;
+  stats: LibraryStats | null;
   backendError: string | null;
   children: ReactNode;
 }
 
-/** 侧栏条目统一样式：桌面 32px 行高，可点区域铺满整行 */
+/* ------------------------------------------------------------------ *
+ * 侧栏条目
+ *
+ * 当前项用站内导航同一套高亮（`bg-muted font-medium text-foreground`，
+ * 见 components/layout/header-nav-link.tsx）——不再用文献库私房的暖色
+ * 竖条；暖色只留给主 CTA。
+ * ------------------------------------------------------------------ */
 const navItem =
-  "group relative flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-foreground/70 transition-colors hover:bg-accent hover:text-foreground";
-const navItemActive =
-  "bg-brand/[0.06] font-medium text-foreground before:absolute before:left-0.5 before:top-1/2 before:h-3.5 before:w-[2px] before:-translate-y-1/2 before:rounded-full before:bg-brand [&_svg]:text-brand";
+  "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
+const navItemActive = "bg-muted font-medium text-foreground";
+/**
+ * 名称型条目（集合 / 项目 / 工作区 / 视图 / 标签）：名字是用户自己起的长串，
+ * 单行 `truncate` 会把「2026-12 TEE防御评测」截成「2026-12 TEE防…」。
+ * 所以这里**顶对齐 + 最多两行**（`line-clamp-2`），仍放不下才截断，
+ * 完整名称由 `title` 悬浮提示兜底。图标与计数都跟第一行对齐。
+ */
+const navItemWrap =
+  "flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
+const navLabel = "min-w-0 flex-1 line-clamp-2 break-words";
+
+function Count({ children }: { children: number | undefined }) {
+  // 0 / 未知不显示：侧栏里的「0」既没有信息量，又会和真正有内容的计数混在一起
+  if (!children) return null;
+  // leading-5：与 text-sm 的行高一致，条目换成两行后计数仍与第一行对齐
+  return <span className="ml-auto shrink-0 text-xs leading-5 tabular-nums text-muted-foreground">{children}</span>;
+}
 
 function SectionLabel({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-1 flex items-center justify-between gap-2 px-2.5 pt-1">
-      <span className="text-xs font-medium tracking-wide text-muted-foreground">{children}</span>
+      <span className="text-xs font-medium text-muted-foreground">{children}</span>
       {action}
     </div>
+  );
+}
+
+const manageActionClass =
+  "rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground";
+
+/** 集合管理仍是独立页面（树形 + 拖拽排序在弹窗里体验差）。 */
+function ManageLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link href={href} aria-label={label} title={label} className={manageActionClass}>
+      <Plus className="size-3.5" />
+    </Link>
+  );
+}
+
+/** 项目 / 视图 / 调研工作区：点开管理弹窗（2026-12-07 由独立页面改成弹窗）。 */
+function ManageButton({ kind, label }: { kind: ManageKind; label: string }) {
+  const openManage = useLibraryManage();
+  return (
+    <button
+      type="button"
+      onClick={() => openManage(kind)}
+      aria-label={label}
+      title={label}
+      className={manageActionClass}
+    >
+      <Plus className="size-3.5" />
+    </button>
   );
 }
 
@@ -64,18 +129,11 @@ function tagPaperTotal(node: TagNode): number {
   return node.paperCount + node.children.reduce((sum, child) => sum + tagPaperTotal(child), 0);
 }
 
-function Count({ children }: { children: number }) {
-  // 0 不显示：侧栏里的「0」既没有信息量，又会和真正有内容的计数混在一起
-  if (!children) return null;
-  return <span className="ml-auto text-xs tabular-nums text-muted-foreground">{children}</span>;
-}
+/* ----------------------------- 集合树 ----------------------------- */
 
-/** 集合行：和顶部导航同一列宽（左侧 20px 图标位 + 6px 间距，文字与「全部文献」对齐）。
- *  父集合有独立的下拉箭头（可折叠），子集合用左侧竖线串起来——只缩进不连线时，
- *  第二级会像「飘」在相邻两项之间，层级不明显（2026-11-27 用户反馈）。 */
 const collectionRow =
-  "group/row relative flex items-center rounded-lg transition-colors hover:bg-accent hover:text-foreground";
-const collectionLink = "flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-2.5 pl-1.5";
+  "group/row relative flex items-start rounded-lg transition-colors hover:bg-accent hover:text-foreground";
+const collectionLink = "flex min-w-0 flex-1 items-start gap-2 py-1.5 pr-2.5 pl-1.5";
 const collectionChevron =
   "ml-2 flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none";
 /** 竖线对齐父级箭头中心：箭头 margin 8px + size 20px / 2 = 18px */
@@ -106,8 +164,7 @@ function CollectionItems({
             <div
               className={cn(
                 collectionRow,
-                depth > 0 ? "text-[13px]" : "text-sm",
-                !active && (depth > 0 ? "text-foreground/60" : "text-foreground/70"),
+                depth > 0 ? "text-xs text-muted-foreground" : "text-sm text-muted-foreground",
                 active && navItemActive,
               )}
             >
@@ -143,7 +200,7 @@ function CollectionItems({
                 title={node.name}
                 className={collectionLink}
               >
-                <span className="truncate">{node.name}</span>
+                <span className={navLabel}>{node.name}</span>
                 <Count>{node.totalCount}</Count>
               </Link>
             </div>
@@ -174,13 +231,13 @@ function TagItems({ nodes, activePath }: { nodes: TagNode[]; activePath: string 
             href={`/library?tag=${encodeURIComponent(node.path)}`}
             aria-current={activePath === node.path ? "page" : undefined}
             title={node.path}
-            className={cn(navItem, activePath === node.path && navItemActive)}
+            className={cn(navItemWrap, activePath === node.path && navItemActive)}
           >
-            <span className="truncate">{node.name}</span>
+            <span className={navLabel}>{node.name}</span>
             <Count>{tagPaperTotal(node)}</Count>
           </Link>
           {node.children.length > 0 && (
-            <div className="ml-3 border-l pl-1">
+            <div className="ml-3 border-l border-foreground/15 pl-1">
               <TagItems nodes={node.children} activePath={activePath} />
             </div>
           )}
@@ -190,13 +247,18 @@ function TagItems({ nodes, activePath }: { nodes: TagNode[]; activePath: string 
   );
 }
 
+/* ----------------------------- 侧栏 ----------------------------- */
+
 function Sidebar({
   collections,
   views,
   projects,
   workspaces,
   tags,
-}: Omit<LibraryShellProps, "meta" | "backendError" | "children">) {
+  stats,
+}: Omit<LibraryShellProps, "meta" | "backendError" | "children" | "stats"> & {
+  stats: LibraryStats | null;
+}) {
   const t = useTranslations("library");
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -204,12 +266,13 @@ function Sidebar({
   const activeProject = searchParams.get("project");
   const activeTag = searchParams.get("tag");
   const activeCollection = searchParams.get("collection");
+  const activeStatus = searchParams.get("status");
   const unfiled = searchParams.get("unfiled") === "1";
   const starred = searchParams.get("starred") === "1";
-  const onAll = pathname === "/library" && !searchParams.toString();
-  const [collapsedCollections, setCollapsedCollections] = useState<Set<string>>(
-    () => new Set(),
-  );
+  const withStaged = searchParams.get("staged") === "1";
+  const onList = pathname === "/library";
+  const onAll = onList && !searchParams.toString();
+  const [collapsedCollections, setCollapsedCollections] = useState<Set<string>>(() => new Set());
   const toggleCollection = (id: string) => {
     setCollapsedCollections((current) => {
       const next = new Set(current);
@@ -219,54 +282,76 @@ function Sidebar({
     });
   };
 
+  const statusCount = (status: string) => stats?.byStatus?.[status as ReadingStatus] ?? 0;
+  const onOverview = pathname === "/library/overview";
+
   return (
     <nav className="flex flex-col gap-5 px-1 py-1 text-sm">
+      {/* 总览：把「库里有什么」做成图表单独一页（页头不再堆概览条） */}
       <div className="space-y-0.5">
-        <Link href="/library" className={cn(navItem, onAll && navItemActive)}>
-          <Library className="size-4 shrink-0 opacity-70" /> {t("allPapers")}
-        </Link>
         <Link
-          href="/library?unfiled=1"
-          aria-current={unfiled ? "page" : undefined}
-          className={cn(navItem, unfiled && navItemActive)}
+          href="/library/overview"
+          aria-current={onOverview ? "page" : undefined}
+          className={cn(navItem, onOverview && navItemActive)}
         >
-          <FolderOpen className="size-4 shrink-0 opacity-70" /> {t("unfiled")}
-        </Link>
-        <Link
-          href="/library?starred=1"
-          aria-current={starred ? "page" : undefined}
-          className={cn(navItem, starred && navItemActive)}
-        >
-          <Star className="size-4 shrink-0 opacity-70" /> {t("starred")}
-        </Link>
-        <Link
-          href="/library/trash"
-          aria-current={pathname === "/library/trash" ? "page" : undefined}
-          className={cn(navItem, pathname === "/library/trash" && navItemActive)}
-        >
-          <Trash2 className="size-4 shrink-0 opacity-70" /> {t("trash")}
-        </Link>
-        <Link
-          href="/library/import"
-          className={cn(navItem, pathname === "/library/import" && navItemActive)}
-        >
-          <Import className="size-4 shrink-0 opacity-70" /> {t("import")}
+          <ChartColumn className="size-4 shrink-0 opacity-70" /> {t("overviewTitle")}
         </Link>
       </div>
 
+      {/* 书架：按阅读状态切片是研究者最常用的入口，计数来自 /library/stats */}
       <section>
-        <SectionLabel
-          action={
+        <SectionLabel>{t("shelf")}</SectionLabel>
+        <div className="space-y-0.5">
+          <Link href="/library" aria-current={onAll ? "page" : undefined} className={cn(navItem, onAll && navItemActive)}>
+            <Layers className="size-4 shrink-0 opacity-70" /> {t("allPapers")}
+            <Count>{stats?.papers}</Count>
+          </Link>
+          {READING_STATUSES.map((status) => (
             <Link
-              href="/library/collections"
-              aria-label={t("manageCollections")}
-              title={t("manageCollections")}
-              className="rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
+              key={status}
+              href={`/library?status=${status}`}
+              aria-current={onList && activeStatus === status ? "page" : undefined}
+              className={cn(navItem, onList && activeStatus === status && navItemActive)}
             >
-              <Plus className="size-3.5" />
+              <StatusDot status={status} className="size-1.5" />
+              {t(`status_${status}`)}
+              <Count>{statusCount(status)}</Count>
             </Link>
-          }
-        >
+          ))}
+          <Link
+            href="/library?starred=1"
+            aria-current={starred ? "page" : undefined}
+            className={cn(navItem, starred && navItemActive)}
+          >
+            <Star className="size-4 shrink-0 opacity-70" /> {t("starred")}
+          </Link>
+          <Link
+            href="/library?unfiled=1"
+            aria-current={unfiled ? "page" : undefined}
+            className={cn(navItem, unfiled && navItemActive)}
+          >
+            <FolderOpen className="size-4 shrink-0 opacity-70" /> {t("unfiled")}
+          </Link>
+          <Link
+            href="/library?staged=1"
+            aria-current={withStaged ? "page" : undefined}
+            className={cn(navItem, withStaged && navItemActive)}
+          >
+            <FlaskConical className="size-4 shrink-0 opacity-70" /> {t("withStaged")}
+            <Count>{stats?.staged}</Count>
+          </Link>
+          <Link
+            href="/library/trash"
+            aria-current={pathname === "/library/trash" ? "page" : undefined}
+            className={cn(navItem, pathname === "/library/trash" && navItemActive)}
+          >
+            <Trash2 className="size-4 shrink-0 opacity-70" /> {t("trash")}
+          </Link>
+        </div>
+      </section>
+
+      <section>
+        <SectionLabel action={<ManageLink href="/library/collections" label={t("manageCollections")} />}>
           {t("collections")}
         </SectionLabel>
         {collections.length === 0 ? (
@@ -282,49 +367,7 @@ function Sidebar({
       </section>
 
       <section>
-        <SectionLabel
-          action={
-            <Link
-              href="/library/views"
-              aria-label={t("manageViews")}
-              title={t("manageViews")}
-              className="rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <Plus className="size-3.5" />
-            </Link>
-          }
-        >
-          {t("views")}
-        </SectionLabel>
-        {views.length === 0 ? (
-          <p className="px-2.5 text-xs text-muted-foreground/70">{t("noViews")}</p>
-        ) : (
-          views.map((view) => (
-            <Link
-              key={view.id}
-              href={`/library?view=${view.id}`}
-              className={cn(navItem, activeView === view.id && navItemActive)}
-            >
-              <span className="truncate">{view.name}</span>
-              <Count>{view.count}</Count>
-            </Link>
-          ))
-        )}
-      </section>
-
-      <section>
-        <SectionLabel
-          action={
-            <Link
-              href="/library/projects"
-              aria-label={t("manageProjects")}
-              title={t("manageProjects")}
-              className="rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <Plus className="size-3.5" />
-            </Link>
-          }
-        >
+        <SectionLabel action={<ManageButton kind="projects" label={t("manageProjects")} />}>
           {t("projects")}
         </SectionLabel>
         {projects.length === 0 ? (
@@ -334,9 +377,11 @@ function Sidebar({
             <Link
               key={project.id}
               href={`/library?project=${project.id}`}
-              className={cn(navItem, activeProject === project.id && navItemActive)}
+              aria-current={activeProject === project.id ? "page" : undefined}
+              title={project.name}
+              className={cn(navItemWrap, activeProject === project.id && navItemActive)}
             >
-              <span className="truncate">{project.name}</span>
+              <span className={navLabel}>{project.name}</span>
               <Count>{project.paperCount}</Count>
             </Link>
           ))
@@ -344,18 +389,7 @@ function Sidebar({
       </section>
 
       <section>
-        <SectionLabel
-          action={
-            <Link
-              href="/library/workspaces"
-              aria-label={t("manageWorkspaces")}
-              title={t("manageWorkspaces")}
-              className="rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <Plus className="size-3.5" />
-            </Link>
-          }
-        >
+        <SectionLabel action={<ManageButton kind="workspaces" label={t("manageWorkspaces")} />}>
           {t("researchWorkspaces")}
         </SectionLabel>
         {workspaces.length === 0 ? (
@@ -365,151 +399,221 @@ function Sidebar({
             <Link
               key={workspace.id}
               href={`/library/workspaces/${workspace.id}`}
-              aria-current={
-                pathname === `/library/workspaces/${workspace.id}` ? "page" : undefined
-              }
+              aria-current={pathname === `/library/workspaces/${workspace.id}` ? "page" : undefined}
+              title={workspace.name}
               className={cn(
-                navItem,
+                navItemWrap,
                 pathname === `/library/workspaces/${workspace.id}` && navItemActive,
               )}
             >
-              <FlaskConical className="size-4 shrink-0 opacity-70" />
-              <span className="truncate">{workspace.name}</span>
+              <FlaskConical className="mt-0.5 size-4 shrink-0 opacity-70" />
+              <span className={navLabel}>{workspace.name}</span>
               <Count>{workspace.pendingCount}</Count>
             </Link>
           ))
         )}
       </section>
 
+      {views.length > 0 && (
+        <section>
+          <SectionLabel action={<ManageButton kind="views" label={t("manageViews")} />}>
+            {t("views")}
+          </SectionLabel>
+          {views.map((view) => (
+            <Link
+              key={view.id}
+              href={`/library?view=${view.id}`}
+              aria-current={activeView === view.id ? "page" : undefined}
+              title={view.name}
+              className={cn(navItemWrap, activeView === view.id && navItemActive)}
+            >
+              <span className={navLabel}>{view.name}</span>
+              <Count>{view.count}</Count>
+            </Link>
+          ))}
+        </section>
+      )}
+
       <section>
         <SectionLabel>{t("tags")}</SectionLabel>
         {tags.length === 0 ? (
           <p className="px-2.5 text-xs text-muted-foreground/70">{t("noTags")}</p>
         ) : (
-          <>
-            <TagItems nodes={tags} activePath={activeTag} />
-            {activeTag && (
-              <Link
-                href="/library"
-                className="mt-1 block px-2.5 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-              >
-                {t("clearTag")}
-              </Link>
-            )}
-          </>
+          <TagItems nodes={tags} activePath={activeTag} />
         )}
       </section>
     </nav>
   );
 }
 
-export function LibraryShell({ collections, views, projects, workspaces, tags, meta, backendError, children }: LibraryShellProps) {
+/* ----------------------------- 外壳 ----------------------------- */
+
+export function LibraryShell({
+  collections,
+  views,
+  projects,
+  workspaces,
+  tags,
+  meta,
+  stats,
+  backendError,
+  children,
+}: LibraryShellProps) {
   const t = useTranslations("library");
   const pathname = usePathname();
-  const onSettings = pathname === "/library/settings";
-  const [queryClient] = useState(() => new QueryClient({
-    defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
-  }));
-  const [mobileOpen, setMobileOpen] = useState(false);
   const searchParams = useSearchParams();
-  // meta.counts.papers 只算已入库论文；页头另给「N 篇在调研区」并链到工作区，
-  // 这样列表（不含暂存）与总量口径一致，也不会让人以为论文丢了。
-  const stagedTotal = workspaces.reduce((sum, workspace) => sum + workspace.pendingCount, 0);
+  const onSettings = pathname === "/library/settings";
+  // PDF / 网页快照阅读器要吃满视口：外壳的页头、概览条、侧栏全部让开，
+  // 只留一个返回链接（阅读器自带）。
+  const onReader = /^\/library\/papers\/[^/]+\/read$/.test(pathname);
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
+      }),
+  );
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [manage, setManage] = useState<ManageKind | null>(null);
+  const openManage = (kind: ManageKind) => {
+    // 移动端目录面板里的「+」：先收面板再开弹窗，免得弹窗关掉后还停在目录里
+    setMobileOpen(false);
+    setManage(kind);
+  };
 
-  // 移动端「目录」面板在选中集合/标签/视图/项目后应自动收起：
-  // 它渲染在内容上方，导航后仍展开会把新页面挤到下面看不见
+  // 移动端目录面板在选中集合/标签/视图/项目后应自动收起
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname, searchParams]);
 
+  if (onReader) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <div className={cn(CONTAINER_WIDE, "pb-6 pt-4")}>
+          <LibraryOrganizeProvider collections={collections} projects={projects} tags={tags}>
+            {children}
+          </LibraryOrganizeProvider>
+        </div>
+      </QueryClientProvider>
+    );
+  }
+
+  const stagedTotal = stats?.staged ?? workspaces.reduce((sum, item) => sum + item.pendingCount, 0);
+
   return (
     <QueryClientProvider client={queryClient}>
-      {/* 与站内其它页面同一列宽与内边距（max-w-6xl / px-4 sm:px-6），
-          让文献库看起来仍是本站的一部分，而不是嵌进来的另一个应用。 */}
-      <div className="mx-auto w-full max-w-6xl px-4 pb-16 pt-8 sm:px-6 sm:pt-10">
-        {/* 页头只留「页名 + 库规模 + 工具」：原来的通用副标题再叠一行灰色说明，
-            两行小字互相稀释；规模数字更能说明这个库的状态。 */}
-        <header className="mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4 border-b border-border/60 pb-6">
-          <div className="min-w-0">
-            <h1 className="text-3xl font-bold tracking-tight">{t("title")}</h1>
-            <p
-              className="mt-2 text-sm tabular-nums text-muted-foreground"
-              title={meta ? `paperdb ${meta.version}` : undefined}
-            >
-              {meta
-                ? t("libraryStats", {
-                    papers: meta.counts.papers ?? 0,
-                    pdfs: meta.counts.pdfs ?? 0,
-                  })
-                : t("backendOffline")}
-              {meta && stagedTotal > 0 && (
-                <>
-                  <span aria-hidden className="mx-1.5 text-muted-foreground/35">·</span>
-                  <Link
-                    href="/library/workspaces"
-                    title={t("stagedHint")}
-                    className="underline decoration-border underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground/40"
-                  >
-                    {t("stagedCount", { count: stagedTotal })}
-                  </Link>
-                </>
+      <LibraryManageProvider openManage={openManage}>
+      {/* 列宽用文献库宽列（`lib/layout/container.ts` 的 CONTAINER_WIDE）：
+          1152px 里再切 224px 侧栏后表格只剩 ~870px，标题普遍折三行；宽屏放开到
+          1760px，窄屏自然等于视口宽度。顶栏在 /library 下用同一列宽，logo 与内容
+          左缘对齐。内边距与站内其它页面一致（px-4 sm:px-6）。 */}
+      <div className={cn(CONTAINER_WIDE, "pb-16 pt-8 sm:pt-10")}>
+        <header className="mb-6 flex flex-col gap-4 border-b border-border/60 pb-6">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <h1 className="text-3xl font-bold" title={meta ? `paperdb ${meta.version}` : undefined}>
+              {t("title")}
+            </h1>
+            <div className="flex items-center gap-1.5">
+              {!backendError && (
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(true)}
+                  aria-label={t("browse")}
+                  className={cn(buttonVariants({ variant: "outline", size: "sm" }), "xl:hidden")}
+                >
+                  <Menu data-icon="inline-start" />
+                  {t("browse")}
+                </button>
               )}
-            </p>
-          </div>
-          <div className="flex items-center gap-1">
-            <Link
-              href="/library/settings"
-              data-slot="button"
-              aria-current={onSettings ? "page" : undefined}
-              className={buttonVariants({
-                variant: onSettings ? "secondary" : "ghost",
-                size: "sm",
-                className: "text-muted-foreground",
-              })}
-            >
-              <Settings2 data-icon="inline-start" /> {t("settings")}
-            </Link>
-            {!backendError && (
-              <button
-                type="button"
-                onClick={() => setMobileOpen((value) => !value)}
-                aria-expanded={mobileOpen}
-                aria-controls="library-sidebar-mobile"
-                className={cn(
-                  buttonVariants({ variant: "outline", size: "sm" }),
-                  "xl:hidden",
-                )}
+              <Link
+                href="/library/settings"
+                data-slot="button"
+                aria-current={onSettings ? "page" : undefined}
+                className={buttonVariants({
+                  variant: onSettings ? "secondary" : "ghost",
+                  size: "sm",
+                  className: "text-muted-foreground",
+                })}
               >
-                <Menu data-icon="inline-start" />
-                {t("browse")}
-                <ChevronDown
-                  data-icon="inline-end"
-                  className={cn("transition-transform", mobileOpen && "rotate-180")}
-                />
-              </button>
-            )}
+                <Settings2 data-icon="inline-start" /> {t("settings")}
+              </Link>
+              <Link
+                href="/library/import"
+                data-slot="button"
+                className={buttonVariants({ variant: "brand", size: "sm" })}
+              >
+                <Upload data-icon="inline-start" /> {t("import")}
+              </Link>
+            </div>
           </div>
+
+          {/* 页头只留一行规模说明（与站内其它页面的「标题 + 一行描述」同构）；
+              详细分布放在 /library/overview 的图表里，不再在页头堆概览条。 */}
+          {backendError ? (
+            <p className="text-sm text-muted-foreground">{t("backendOffline")}</p>
+          ) : (
+            stats && (
+              <p className="text-sm tabular-nums text-muted-foreground">
+                {t("libraryMeta", { papers: stats.papers })}
+                {stagedTotal > 0 && (
+                  <>
+                    <span aria-hidden className="mx-1.5 text-muted-foreground/35">
+                      ·
+                    </span>
+                    <Link
+                      href="/library?staged=1"
+                      title={t("stagedHint")}
+                      className="underline decoration-border underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground/40"
+                    >
+                      {t("stagedCount", { count: stagedTotal })}
+                    </Link>
+                  </>
+                )}
+                <span aria-hidden className="mx-1.5 text-muted-foreground/35">
+                  ·
+                </span>
+                <Link
+                  href="/library/overview"
+                  className="underline decoration-border underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground/40"
+                >
+                  {t("overviewLink")}
+                </Link>
+              </p>
+            )
+          )}
         </header>
 
-        {/* 窄屏（<xl）是纵向排布：侧栏收起后，展开的「目录」面板落在内容上方，
-            不能作为 flex-row 的兄弟节点——那会把内容列挤成右侧一条竖条 */}
         <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
-          {/* 1024–1279 也收起侧栏：这段宽度下「侧栏 224 + 表格最小 720」会把标题列
-              压到 ~320px，标题普遍折成三行；收起后内容列 +224px，表格回到舒适宽度。
-              入口由页头的「目录」按钮提供（下方 mobileOpen 面板）。 */}
+          {/* 1024–1279 也收起侧栏：这段宽度下「侧栏 + 表格最小 720」会把标题列
+              压到 ~320px，标题普遍折成三行；窄屏入口由页头的「目录」按钮提供。
+              侧栏 224px（w-56）：名称条目允许折到两行（见 navItemWrap），
+              滚动条用细条，避免在侧栏里占掉一条常驻的灰轨。 */}
           {!backendError && (
-            <aside className="sticky top-20 hidden max-h-[calc(100svh-6rem)] w-52 shrink-0 overflow-y-auto xl:block">
-              <Sidebar collections={collections} views={views} projects={projects} workspaces={workspaces} tags={tags} />
+            <aside className="sticky top-20 hidden max-h-[calc(100svh-6rem)] w-56 shrink-0 overflow-y-auto [scrollbar-width:thin] xl:block">
+              <Sidebar
+                collections={collections}
+                views={views}
+                projects={projects}
+                workspaces={workspaces}
+                tags={tags}
+                stats={stats}
+              />
             </aside>
           )}
 
-          {!backendError && mobileOpen && (
-            <div
-              id="library-sidebar-mobile"
-              className="max-h-[60svh] w-full overflow-y-auto rounded-xl border bg-card p-1 xl:hidden"
-            >
-              <Sidebar collections={collections} views={views} projects={projects} workspaces={workspaces} tags={tags} />
-            </div>
+          {!backendError && (
+            <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+              <SheetContent side="left" className="w-72 overflow-y-auto">
+                <SheetTitle className="sr-only">{t("browse")}</SheetTitle>
+                <Sidebar
+                  collections={collections}
+                  views={views}
+                  projects={projects}
+                  workspaces={workspaces}
+                  tags={tags}
+                  stats={stats}
+                />
+              </SheetContent>
+            </Sheet>
           )}
 
           <div className="min-w-0 flex-1">
@@ -519,6 +623,26 @@ export function LibraryShell({ collections, views, projects, workspaces, tags, m
           </div>
         </div>
       </div>
+
+      {/* 管理弹窗与正文共用 organize context（项目弹窗要读集合树），所以放在 provider 之外、provider 之内 */}
+      <LibraryOrganizeProvider collections={collections} projects={projects} tags={tags}>
+        <ProjectsManageDialog
+          open={manage === "projects"}
+          onOpenChange={(open) => !open && setManage(null)}
+          projects={projects}
+        />
+        <ViewsManageDialog
+          open={manage === "views"}
+          onOpenChange={(open) => !open && setManage(null)}
+          views={views}
+        />
+        <WorkspacesManageDialog
+          open={manage === "workspaces"}
+          onOpenChange={(open) => !open && setManage(null)}
+          workspaces={workspaces}
+        />
+      </LibraryOrganizeProvider>
+      </LibraryManageProvider>
     </QueryClientProvider>
   );
 }

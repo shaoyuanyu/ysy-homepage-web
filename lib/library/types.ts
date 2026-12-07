@@ -34,6 +34,15 @@ export interface CcfEvaluation {
   fallback: boolean;
 }
 
+export interface CasMinorField {
+  fieldName: string;
+  fieldNameEn: string | null;
+  level: string;
+  /** 小类内排名 / 小类总数（如 1/143）——比「1 区」信息量大得多 */
+  rank: number | null;
+  total: number | null;
+}
+
 export interface CasEvaluation {
   level: string;
   isTop: boolean;
@@ -41,7 +50,7 @@ export interface CasEvaluation {
   fallback: boolean;
   majorField: string;
   majorFieldEn: string | null;
-  minorFields: { fieldName: string; fieldNameEn: string | null; level: string }[];
+  minorFields: CasMinorField[];
 }
 
 export interface Evaluation {
@@ -79,6 +88,9 @@ export interface PaperCounts {
   webSnapshots: number;
   annotations: number;
   citedBy: number;
+  /** 主 PDF 的总页数（后端 `counts.pageCount`）；没有 PDF 或页数未知时为 null。
+   *  列表行用它把阅读进度写成「12/30 页」并画进度弧。 */
+  pageCount: number | null;
 }
 
 export interface PaperSummary {
@@ -309,6 +321,28 @@ export interface Meta {
   jobs: Record<string, number>;
 }
 
+/**
+ * `GET /v1/library/stats`：全库概览。
+ *
+ * ⚠ `byStatus` **只包含计数非 0 的状态**（后端 group by 的自然结果），
+ * 读的时候一律 `?? 0`，不要假设五个键都在。
+ * ⚠ 除 `staged` 外，所有计数都只统计已入库（`staged=false`）的论文。
+ */
+export interface LibraryStats {
+  papers: number;
+  staged: number;
+  withPdf: number;
+  textIndexed: number;
+  webPages: number;
+  snapshots: number;
+  byStatus: Partial<Record<ReadingStatus, number>>;
+  byOwnership: Record<"self" | "group" | "none", number>;
+  collections: number;
+  tags: number;
+  projects: number;
+  workspaces: number;
+}
+
 export interface SearchHit {
   paperId: string;
   paperTitle: string;
@@ -453,6 +487,9 @@ export interface ResearchWorkspacePaper {
   kind: PaperKind;
   promoted: boolean;
   note: string | null;
+  /** 附件与正文抽取状态：工作区里「这篇能不能读」的一眼判据 */
+  pdfCount: number;
+  textStatus: PdfFile["textStatus"] | null;
 }
 
 export interface ResearchWorkspaceDetail extends ResearchWorkspace {

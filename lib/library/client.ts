@@ -28,7 +28,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const problem = (await response.json().catch(() => ({}))) as ApiProblem;
     throw new LibraryApiError(
-      problem.detail ?? problem.title ?? `Request failed (${response.status})`,
+      problem.detail ?? problem.title ?? `HTTP ${response.status}`,
       response.status,
       problem.code,
     );
@@ -76,7 +76,8 @@ export async function waitForJob(
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
-  throw new LibraryApiError("任务超时，请稍后在导入记录中查看", 408, "timeout");
+  // 408 由 errorText 归类成 library.error_timeout；这里不写死任何语言的文案
+  throw new LibraryApiError("timeout", 408, "timeout");
 }
 
 

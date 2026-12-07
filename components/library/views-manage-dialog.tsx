@@ -17,20 +17,35 @@ import {
 import { Input } from "@/components/ui/input";
 import { DeleteDialog } from "@/components/library/delete-dialog";
 import { ViewFilterEditor, type ViewFilter } from "@/components/library/view-filter-editor";
+import { LibraryEmpty } from "@/components/library/primitives";
+import { ManageDialog } from "@/components/library/manage-dialog";
 import { useLibraryOrganize } from "@/components/library/library-organize-context";
 import { Link } from "@/lib/i18n/navigation";
-import { LibraryApiError, libraryApi } from "@/lib/library/client";
+import { libraryApi } from "@/lib/library/client";
+import { errorStatus, errorText } from "@/lib/library/errors";
 import { flattenCollections } from "@/lib/library/projects";
 import { toast } from "@/components/ui/toast";
 import type { SavedView } from "@/lib/library/types";
 
 const EMPTY_FILTER: ViewFilter = { version: 1, match: "all", rules: [] };
 
-export function ViewsPanel({ views }: { views: SavedView[] }) {
+/**
+ * 管理视图（弹窗）：视图列表（重命名 / 编辑筛选 / 删除）+ 叠在上面的编辑弹窗。
+ * 2026-12-07 由独立页面改成弹窗。
+ */
+export function ViewsManageDialog({
+  open,
+  onOpenChange,
+  views,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  views: SavedView[];
+}) {
   const t = useTranslations("library");
   const router = useRouter();
   const { collections } = useLibraryOrganize();
-  const [open, setOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<SavedView | null>(null);
   const [name, setName] = useState("");
   const [filter, setFilter] = useState<ViewFilter>(EMPTY_FILTER);
@@ -49,7 +64,7 @@ export function ViewsPanel({ views }: { views: SavedView[] }) {
     setFilter(EMPTY_FILTER);
     setValid(true);
     setError(null);
-    setOpen(true);
+    setEditorOpen(true);
   };
 
   const startEdit = (view: SavedView) => {
@@ -58,7 +73,7 @@ export function ViewsPanel({ views }: { views: SavedView[] }) {
     setFilter(view.filter as ViewFilter);
     setValid(true);
     setError(null);
-    setOpen(true);
+    setEditorOpen(true);
   };
 
   const save = async () => {
@@ -79,14 +94,13 @@ export function ViewsPanel({ views }: { views: SavedView[] }) {
         });
         toast.add({ title: t("viewSaved"), type: "success" });
       }
-      setOpen(false);
+      setEditorOpen(false);
       router.refresh();
     } catch (caught) {
-      setError(
-        caught instanceof LibraryApiError
-          ? `${t("invalidFilter")}: ${caught.message}`
-          : t("actionFailed"),
-      );
+      // 400/422 在这个弹窗里几乎总是「筛选条件后端不认」：给具体文案，
+      // 其余状态码走统一的本地化归类（不把后端英文原文抛给用户）。
+      const status = errorStatus(caught);
+      setError(status === 400 || status === 422 ? t("invalidFilter") : errorText(caught, t));
     } finally {
       setBusy(false);
     }
@@ -119,11 +133,15 @@ export function ViewsPanel({ views }: { views: SavedView[] }) {
             ? rule.value
                 .map((id) => collectionNames.get(String(id)) ?? String(id).slice(0, 8))
                 .join(", ")
-            : rule.field === "status"
-              ? t(`status_${ruleText(rule.value)}`)
-              : rule.field === "kind"
-                ? t(`kind_${ruleText(rule.value)}`)
-                : ruleText(rule.value);
+            : rule.field === "status" || rule.field === "kind"
+              ? // `in` 规则的 value 是数组：逐项翻译后拼接，不能把 "unread, queued" 当成 key
+                (Array.isArray(rule.value) ? rule.value : [rule.value])
+                  .map((item) => {
+                    const key = `${rule.field === "status" ? "status" : "kind"}_${String(item)}`;
+                    return t.has(key) ? t(key) : String(item);
+                  })
+                  .join(", ")
+              : ruleText(rule.value);
         const fieldLabel = t.has(rule.field) ? t(rule.field) : rule.field;
         const opLabel = t.has(`op_${rule.op}`) ? t(`op_${rule.op}`) : rule.op;
         return `${fieldLabel} ${opLabel} ${value}`;
@@ -133,76 +151,70 @@ export function ViewsPanel({ views }: { views: SavedView[] }) {
   };
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
-      <section className="rounded-xl border bg-card/40 p-4">
-        <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
-          <Plus className="size-4" /> {t("newView")}
-        </h3>
-        <p className="text-xs text-muted-foreground">{t("newViewHint")}</p>
-        <Button type="button" className="mt-3 w-full" onClick={startCreate}>
-          <Plus /> {t("newView")}
+    <ManageDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("manageViews")}
+      description={t("viewsHint")}
+    >
+      <div className="mb-2 flex justify-end">
+        <Button type="button" variant="outline" size="sm" onClick={startCreate}>
+          <Plus data-icon="inline-start" /> {t("newView")}
         </Button>
-        <p className="mt-2 text-xs text-muted-foreground/70">{t("noViewsHint")}</p>
-      </section>
+      </div>
 
-      <section className="rounded-xl border p-4">
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
-          <BookOpen className="size-4" /> {t("views")}
-          <span className="text-xs font-normal tabular-nums text-muted-foreground">
-            {views.length}
-          </span>
-        </h3>
-        {views.length === 0 ? (
-          <div className="flex flex-col items-center rounded-lg border border-dashed px-4 py-10 text-center">
-            <BookOpen className="size-5 text-muted-foreground/50" />
-            <p className="mt-2 text-sm text-muted-foreground">{t("noViews")}</p>
-            <p className="mt-1 text-xs text-muted-foreground/70">{t("noViewsHint")}</p>
-          </div>
-        ) : (
-          <div className="divide-y text-sm">
-            {views.map((view) => (
-              <div key={view.id} className="flex flex-wrap items-start gap-2 py-3 transition-colors hover:bg-accent/20">
-                <BookOpen className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href={`/library?view=${view.id}`}
-                      className="min-w-0 truncate font-medium hover:underline hover:underline-offset-2"
-                    >
-                      {view.name}
-                    </Link>
-                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                      {t("countPapers", { count: view.count })}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                    {summarize(view.filter as ViewFilter)}
-                  </p>
-                </div>
-                <span className="flex shrink-0 items-center gap-0.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t("editView")}
-                    title={t("editView")}
-                    onClick={() => startEdit(view)}
+      {views.length === 0 ? (
+        <LibraryEmpty
+          icon={<BookOpen />}
+          title={t("noViews")}
+          description={t("noViewsHint")}
+          className="border-0 py-6"
+        />
+      ) : (
+        <div className="divide-y text-sm">
+          {views.map((view) => (
+            <div key={view.id} className="flex flex-wrap items-start gap-2 py-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href={`/library?view=${view.id}`}
+                    title={view.name}
+                    onClick={() => onOpenChange(false)}
+                    className="min-w-0 line-clamp-2 break-words font-medium hover:underline hover:underline-offset-2"
                   >
-                    <Pencil />
-                  </Button>
-                  <DeleteDialog
-                    label={view.name}
-                    description={t("deleteViewHint")}
-                    onDelete={() => remove(view.id)}
-                  />
-                </span>
+                    {view.name}
+                  </Link>
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                    {t("countPapers", { count: view.count })}
+                  </span>
+                </div>
+                <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                  {summarize(view.filter as ViewFilter)}
+                </p>
               </div>
-            ))}
-          </div>
-        )}
-      </section>
+              <span className="flex shrink-0 items-center gap-0.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t("editView")}
+                  title={t("editView")}
+                  onClick={() => startEdit(view)}
+                >
+                  <Pencil aria-hidden />
+                </Button>
+                <DeleteDialog
+                  label={view.name}
+                  description={t("deleteViewHint")}
+                  onDelete={() => remove(view.id)}
+                />
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{editing ? t("editView") : t("newView")}</DialogTitle>
@@ -222,10 +234,14 @@ export function ViewsPanel({ views }: { views: SavedView[] }) {
               onChange={setFilter}
               onValidityChange={setValid}
             />
-            {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={busy}>
+            <Button type="button" variant="outline" onClick={() => setEditorOpen(false)} disabled={busy}>
               {t("cancel")}
             </Button>
             <Button type="button" onClick={() => void save()} disabled={busy || !name.trim() || !valid}>
@@ -235,6 +251,6 @@ export function ViewsPanel({ views }: { views: SavedView[] }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </ManageDialog>
   );
 }

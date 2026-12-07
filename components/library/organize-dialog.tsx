@@ -17,7 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { Link } from "@/lib/i18n/navigation";
-import { LibraryApiError, libraryApi } from "@/lib/library/client";
+import { libraryApi } from "@/lib/library/client";
 import {
   buildCollectionSubtrees,
   flattenCollections,
@@ -25,6 +25,10 @@ import {
 } from "@/lib/library/projects";
 import type { CollectionNode, PaperSummary, Project } from "@/lib/library/types";
 import { CheckBoxVisual, type CheckState } from "@/components/library/tree-checkbox";
+import { useLibraryManage } from "@/components/library/library-manage-context";
+import { LibraryEmpty } from "@/components/library/primitives";
+import { errorText } from "@/lib/library/errors";
+import { isImeComposing } from "@/lib/utils/ime";
 import { cn } from "@/lib/utils";
 
 export type OrganizePaper = Pick<PaperSummary, "id" | "title" | "collections">;
@@ -60,6 +64,7 @@ export function OrganizeDialog({
 }) {
   const t = useTranslations("library");
   const router = useRouter();
+  const openManage = useLibraryManage();
   const [collectionChanges, setCollectionChanges] = useState<Map<string, boolean>>(
     new Map(),
   );
@@ -218,7 +223,7 @@ export function OrganizeDialog({
       setNewCollectionOpen(false);
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof LibraryApiError ? caught.message : t("actionFailed"));
+      setError(errorText(caught, t));
     } finally {
       setCreating(null);
     }
@@ -240,7 +245,7 @@ export function OrganizeDialog({
       setNewProjectOpen(false);
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof LibraryApiError ? caught.message : t("actionFailed"));
+      setError(errorText(caught, t));
     } finally {
       setCreating(null);
     }
@@ -282,7 +287,7 @@ export function OrganizeDialog({
       onSaved?.();
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof LibraryApiError ? caught.message : t("organizeFailed"));
+      setError(errorText(caught, t));
     } finally {
       setSaving(false);
     }
@@ -354,7 +359,11 @@ export function OrganizeDialog({
                     className="h-7 text-xs"
                     autoFocus
                     onKeyDown={(event) => {
-                      if (event.key === "Enter") void createCollection();
+                      if (event.key !== "Enter") return;
+                      // 输入法组字中的回车是「确认候选词」：直接返回，不 preventDefault
+                      if (isImeComposing(event.nativeEvent)) return;
+                      event.preventDefault();
+                      void createCollection();
                     }}
                   />
                   <Button
@@ -368,9 +377,11 @@ export function OrganizeDialog({
                 </div>
               )}
               {collectionOptions.length === 0 ? (
-                <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-                  {t("organizeNoCollections")}
-                </p>
+                <LibraryEmpty
+                  icon={<Folder />}
+                  title={t("organizeNoCollections")}
+                  className="border-0 py-6"
+                />
               ) : visibleCollections.length === 0 ? (
                 <p className="px-2 py-3 text-center text-xs text-muted-foreground">
                   {t("organizeNoMatch")}
@@ -394,7 +405,7 @@ export function OrganizeDialog({
                       >
                         <CheckBoxVisual state={state} />
                         <Folder className="size-3.5 shrink-0 text-muted-foreground/80" />
-                        <span className="min-w-0 flex-1 truncate">{option.name}</span>
+                        <span className="min-w-0 flex-1 line-clamp-2 break-words">{option.name}</span>
                       </button>
                     );
                   })}
@@ -415,12 +426,16 @@ export function OrganizeDialog({
                   >
                     {t("newProject")}
                   </button>
-                  <Link
-                    href="/library/projects"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenChange(false);
+                      openManage("projects");
+                    }}
                     className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
                   >
                     {t("manageProjects")}
-                  </Link>
+                  </button>
                 </div>
               </div>
               {newProjectOpen && (
@@ -433,7 +448,11 @@ export function OrganizeDialog({
                     className="h-7 text-xs"
                     autoFocus
                     onKeyDown={(event) => {
-                      if (event.key === "Enter") void createProject();
+                      if (event.key !== "Enter") return;
+                      // 输入法组字中的回车是「确认候选词」：直接返回，不 preventDefault
+                      if (isImeComposing(event.nativeEvent)) return;
+                      event.preventDefault();
+                      void createProject();
                     }}
                   />
                   <Button
@@ -447,9 +466,11 @@ export function OrganizeDialog({
                 </div>
               )}
               {projects.length === 0 ? (
-                <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-                  {t("organizeNoProjects")}
-                </p>
+                <LibraryEmpty
+                  icon={<Target />}
+                  title={t("organizeNoProjects")}
+                  className="border-0 py-6"
+                />
               ) : visibleProjects.length === 0 ? (
                 <p className="px-2 py-3 text-center text-xs text-muted-foreground">
                   {t("organizeNoMatch")}
@@ -477,7 +498,7 @@ export function OrganizeDialog({
                       >
                         <CheckBoxVisual state={state} disabled={locked} />
                         <Target className="size-3.5 shrink-0 text-muted-foreground/80" />
-                        <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                        <span className="min-w-0 flex-1 line-clamp-2 break-words">{project.name}</span>
                         {metrics.via > 0 && (
                           <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                             {t("organizeViaShort")}
@@ -502,7 +523,7 @@ export function OrganizeDialog({
 
         {error && (
           <p role="alert" className="text-xs text-destructive">
-            {t("organizeFailed")}: {error}
+            {error}
           </p>
         )}
 

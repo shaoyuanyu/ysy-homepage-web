@@ -3,6 +3,7 @@ import { MenuIcon } from "lucide-react";
 
 import { Link } from "@/lib/i18n/navigation";
 import { HeaderNavLink } from "@/components/layout/header-nav-link";
+import { HeaderContainer } from "@/components/layout/header-container";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -46,7 +47,8 @@ export function SiteHeader() {
 
   return (
     <header className="site-header sticky top-0 z-40 w-full border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+      {/* 列宽由 HeaderContainer 决定：默认 max-w-6xl，文献库路由下换宽列（见 lib/layout/container.ts） */}
+      <HeaderContainer>
         {/* Logo：Y-Fork 图标 + 域名（品牌标识，不分语言） */}
         <Link
           href="/"
@@ -108,7 +110,7 @@ export function SiteHeader() {
             </SheetContent>
           </Sheet>
         </div>
-      </div>
+      </HeaderContainer>
     </header>
   );
 }

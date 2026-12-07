@@ -6,7 +6,9 @@ import { useTranslations } from "next-intl";
 import { Loader2, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { LibraryApiError, uploadSnapshot } from "@/lib/library/client";
+import { toast } from "@/components/ui/toast";
+import { uploadSnapshot } from "@/lib/library/client";
+import { errorText } from "@/lib/library/errors";
 
 /** 网页快照的补救入口：抓取路径看不到 JavaScript 渲染的内容与登录墙，
  *  但浏览器看得到——把「另存为」的 HTML 传上来补一份快照。
@@ -26,16 +28,17 @@ export function SnapshotUpload({ paperId }: { paperId: string }) {
     try {
       const result = await uploadSnapshot(paperId, file);
       setWarnings(result.warnings);
+      toast.add({ title: t("webUploaded"), type: "success" });
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof LibraryApiError ? caught.message : t("actionFailed"));
+      setError(errorText(caught, t));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1">
+    <div className="flex min-w-0 flex-col items-end gap-1">
       <input
         ref={input}
         type="file"
@@ -48,21 +51,15 @@ export function SnapshotUpload({ paperId }: { paperId: string }) {
           event.target.value = "";
         }}
       />
-      <Button
-        type="button"
-        variant="outline"
-        size="xs"
-        disabled={busy}
-        onClick={() => input.current?.click()}
-      >
+      <Button type="button" variant="outline" size="xs" disabled={busy} onClick={() => input.current?.click()}>
         {busy ? <Loader2 className="animate-spin" /> : <Upload />}
         {busy ? t("webUploading") : t("webUpload")}
       </Button>
       {warnings.length > 0 && (
-        <p className="text-xs text-muted-foreground">{warnings.join("；")}</p>
+        <p className="max-w-full text-right text-xs text-muted-foreground">{warnings.join("；")}</p>
       )}
       {error && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="max-w-full text-right text-xs text-destructive">
           {error}
         </p>
       )}

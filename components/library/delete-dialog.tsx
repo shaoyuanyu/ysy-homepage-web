@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Trash2 } from "lucide-react";
 
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -14,6 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { errorText } from "@/lib/library/errors";
 
 /**
  * 删除集合 / 视图 / 项目前的确认弹窗。
@@ -42,7 +43,7 @@ export function DeleteDialog({
       await onDelete();
       setOpen(false);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t("actionFailed"));
+      setError(errorText(caught, t));
     } finally {
       setBusy(false);
     }
@@ -58,14 +59,15 @@ export function DeleteDialog({
     >
       <DialogTrigger
         render={
-          <button
+          <Button
             type="button"
-            className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+            variant="ghost"
+            size="icon-sm"
             aria-label={`${t("delete")} ${label}`}
             title={t("delete")}
           >
-            <Trash2 />
-          </button>
+            <Trash2 aria-hidden />
+          </Button>
         }
       />
       <DialogContent className="sm:max-w-sm">
@@ -73,7 +75,11 @@ export function DeleteDialog({
           <DialogTitle>{t("deleteConfirmTitle", { name: label })}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        {error && <p className="text-xs text-destructive">{error}</p>}
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={busy}>
             {t("cancel")}

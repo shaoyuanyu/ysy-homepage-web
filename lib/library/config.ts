@@ -26,10 +26,13 @@ export const PAPERDB_PROXY_ROOTS = new Set([
   "files",
   "imports",
   "jobs",
+  // `GET /library/stats`：全库概览（页头概览条 / 侧栏计数在客户端刷新时要用）
+  "library",
   "me",
   "meta",
   "papers",
   "projects",
+  "rank-datasets",
   "resolve",
   "search",
   "settings",

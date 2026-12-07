@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { Loader2, Pencil } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -16,7 +17,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
-import { LibraryApiError, libraryApi } from "@/lib/library/client";
+import { libraryApi } from "@/lib/library/client";
+import { errorText } from "@/lib/library/errors";
 import type { ResearchWorkspaceDetail } from "@/lib/library/types";
 
 export function WorkspaceEditDialog({ workspace }: { workspace: ResearchWorkspaceDetail }) {
@@ -51,7 +53,7 @@ export function WorkspaceEditDialog({ workspace }: { workspace: ResearchWorkspac
       setOpen(false);
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof LibraryApiError ? caught.message : t("actionFailed"));
+      setError(errorText(caught, t));
     } finally {
       setSaving(false);
     }
@@ -66,7 +68,7 @@ export function WorkspaceEditDialog({ workspace }: { workspace: ResearchWorkspac
         onClick={() => setOpen(true)}
         className="text-muted-foreground"
       >
-        <Pencil /> {t("editWorkspace")}
+        <Pencil data-icon="inline-start" /> {t("editWorkspace")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">
@@ -88,11 +90,11 @@ export function WorkspaceEditDialog({ workspace }: { workspace: ResearchWorkspac
             </label>
             <label className="block text-xs font-medium">
               {t("workspaceDescription")}
-              <textarea
+              <Textarea
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
                 rows={3}
-                className="mt-1 w-full rounded-lg border-2 border-input bg-transparent p-2 text-sm leading-relaxed outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-input/30"
+                className="mt-1"
               />
             </label>
             {error && <p role="alert" className="text-xs text-destructive">{error}</p>}

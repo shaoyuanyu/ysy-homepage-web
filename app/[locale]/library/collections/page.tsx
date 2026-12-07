@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import { CloudOff } from "lucide-react";
 
 import { CollectionsPanel } from "@/components/library/collections-panel";
+import { LibraryError, LibraryPageHeader } from "@/components/library/primitives";
+import { RetryButton } from "@/components/library/retry-button";
+import { errorDetail } from "@/lib/library/errors";
 import { getCollectionTree } from "@/lib/library/server";
 import type { CollectionNode } from "@/lib/library/types";
 
@@ -21,18 +25,27 @@ export async function generateMetadata({
 export default async function CollectionsPage() {
   const t = await getTranslations("library");
   let tree: CollectionNode[] = [];
+  let caught: unknown = null;
   try {
     tree = await getCollectionTree();
-  } catch {
-    tree = [];
+  } catch (error) {
+    caught = error;
   }
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">{t("manageCollections")}</h2>
-        <p className="text-sm text-muted-foreground">{t("collectionsHint")}</p>
-      </div>
-      <CollectionsPanel tree={tree} />
+    <div className="min-w-0">
+      <LibraryPageHeader title={t("manageCollections")} description={t("collectionsHint")} />
+      {/* 后端不可用时不渲染「暂无集合」：那会让「连不上」看起来像「集合是空的」。 */}
+      {caught ? (
+        <LibraryError
+          icon={<CloudOff />}
+          title={t("backendError")}
+          description={t("backendErrorHint")}
+          detail={errorDetail(caught)}
+          action={<RetryButton />}
+        />
+      ) : (
+        <CollectionsPanel tree={tree} />
+      )}
     </div>
   );
 }

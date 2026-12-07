@@ -10,6 +10,7 @@ import type {
   ImportJob,
   ImportPage,
   Job,
+  LibraryStats,
   Meta,
   PaperDetail,
   PaperPage,
@@ -142,6 +143,11 @@ export function getView(viewId: string): Promise<SavedView> {
 
 export function getMeta(): Promise<Meta> {
   return request<Meta>("/meta");
+}
+
+/** 全库概览（总量 / 阅读状态分布 / 可读性 / 各类计数）。页头概览条与侧栏计数都用它。 */
+export function getLibraryStats(): Promise<LibraryStats> {
+  return request<LibraryStats>("/library/stats");
 }
 
 export function getCollectionTree(): Promise<CollectionNode[]> {

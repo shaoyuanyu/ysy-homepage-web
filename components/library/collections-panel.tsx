@@ -35,6 +35,8 @@ import {
   type CollectionDropZone,
   type CollectionTreeActions,
 } from "@/components/library/collection-tree";
+import { InlineCreateForm } from "@/components/library/inline-create-form";
+import { LibraryEmpty, LibraryRail, RailSection } from "@/components/library/primitives";
 import {
   createCollectionRequest,
   deleteCollectionRequest,
@@ -53,6 +55,7 @@ import {
   siblingTargetIndex,
   subtreeIds,
 } from "@/lib/library/collection-tree";
+import { errorText } from "@/lib/library/errors";
 import type { CollectionNode } from "@/lib/library/types";
 import { cn } from "@/lib/utils";
 
@@ -62,10 +65,6 @@ type DialogState =
   | { kind: "move"; id: string }
   | { kind: "delete"; id: string }
   | null;
-
-function errorText(caught: unknown, fallback: string): string {
-  return caught instanceof Error && caught.message ? caught.message : fallback;
-}
 
 /**
  * 集合管理面板。
@@ -98,6 +97,7 @@ export function CollectionsPanel({ tree }: { tree: CollectionNode[] }) {
   const [description, setDescription] = useState("");
   const [parent, setParent] = useState("");
   const [creating, setCreating] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   // 服务端树在 router.refresh() 后换新；忙碌期间不能用它覆盖乐观树（会闪回旧顺序）。
@@ -160,7 +160,7 @@ export function CollectionsPanel({ tree }: { tree: CollectionNode[] }) {
       refresh();
     } catch (caught) {
       onError?.();
-      toast.add({ title: errorText(caught, t("actionFailed")), type: "error" });
+      toast.add({ title: errorText(caught, t), type: "error" });
       // 失败时也拉一次服务端状态：落位是多次请求，可能只成功了一部分，
       // 本地回滚的快照未必等于服务端现状。
       refresh();
@@ -284,8 +284,7 @@ export function CollectionsPanel({ tree }: { tree: CollectionNode[] }) {
     applyMove(id, null, childrenOf(nodes, null).length);
   };
 
-  const createInline = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const createInline = async () => {
     const trimmed = name.trim();
     if (!trimmed || creating) return;
     setCreating(true);
@@ -298,11 +297,12 @@ export function CollectionsPanel({ tree }: { tree: CollectionNode[] }) {
       });
       setName("");
       setDescription("");
+      setFormOpen(false);
       expand(parent || null);
       toast.add({ title: t("collectionCreated"), type: "success" });
       refresh();
     } catch (caught) {
-      setFormError(errorText(caught, t("actionFailed")));
+      setFormError(errorText(caught, t));
     } finally {
       setCreating(false);
     }
@@ -410,89 +410,101 @@ export function CollectionsPanel({ tree }: { tree: CollectionNode[] }) {
   };
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
-      <section className="rounded-xl border bg-card/40 p-4">
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
-          <FolderPlus className="size-4" /> {t("newCollection")}
-        </h3>
-        <form onSubmit={(event) => void createInline(event)} className="flex flex-col gap-2">
-          <Input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder={t("collectionName")}
-            aria-label={t("collectionName")}
-          />
-          <Select
-            items={createParentItems}
-            value={parent || "root"}
-            onValueChange={(next) => setParent(next === "root" ? "" : next ?? "")}
+    <LibraryRail>
+      <RailSection
+        title={t("collections")}
+        count={total}
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setFormOpen(true)}
+            disabled={formOpen}
           >
-            <SelectTrigger aria-label={t("rootCollection")} className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="start">
-              {createParentItems.map((item) => (
-                <SelectItem key={item.value} value={item.value} label={item.label}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Textarea
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder={t("descriptionPlaceholder")}
-            aria-label={t("descriptionLabel")}
-            rows={2}
-            className="min-h-14"
+            <FolderPlus data-icon="inline-start" /> {t("newCollection")}
+          </Button>
+        }
+      >
+        {formOpen && (
+          <InlineCreateForm
+            onSubmit={() => void createInline()}
+            onCancel={() => {
+              setFormOpen(false);
+              setFormError(null);
+            }}
+            submitLabel={t("create")}
+            cancelLabel={t("cancel")}
+            busy={creating}
+            disabled={!name.trim()}
+            error={formError}
+          >
+            <Input
+              autoFocus
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder={t("collectionName")}
+              aria-label={t("collectionName")}
+              className="min-w-[12rem] flex-1"
+            />
+            <Select
+              items={createParentItems}
+              value={parent || "root"}
+              onValueChange={(next) => setParent(next === "root" ? "" : next ?? "")}
+            >
+              <SelectTrigger aria-label={t("rootCollection")} className="w-full sm:w-56">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="start">
+                {createParentItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value} label={item.label}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Textarea
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder={t("descriptionPlaceholder")}
+              aria-label={t("descriptionLabel")}
+              rows={1}
+              className="min-h-8 basis-full py-1"
+            />
+          </InlineCreateForm>
+        )}
+
+        {/* 搜索 + 展开/收起放在面板正文（不是页头条）：320px 下页头条放不下这三样，
+            正文里的 flex-wrap 才能换行而不是把面板撑出横向溢出。 */}
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <SearchInput
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t("collectionSearchPlaceholder")}
+            aria-label={t("collectionSearchPlaceholder")}
+            clearLabel={t("clearCollectionSearch")}
+            className="min-w-0 flex-1 sm:max-w-56"
           />
           <Button
-            type="submit"
-            variant={name.trim() ? "default" : "outline"}
-            disabled={creating || !name.trim()}
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setCollapsedIds(new Set())}
+            aria-label={t("expandAll")}
+            title={t("expandAll")}
           >
-            {t("create")}
+            <UnfoldVertical aria-hidden />
           </Button>
-        </form>
-        {formError && <p className="mt-2 text-xs text-destructive">{formError}</p>}
-      </section>
-
-      <section className="min-w-0 rounded-xl border p-4">
-        <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-2">
-          <h3 className="flex items-center gap-2 text-sm font-semibold">
-            <FolderTree className="size-4" /> {t("collections")}
-            <span className="text-xs font-normal tabular-nums text-muted-foreground">{total}</span>
-          </h3>
-          <div className="ml-auto flex min-w-0 items-center gap-1">
-            <SearchInput
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t("collectionSearchPlaceholder")}
-              aria-label={t("collectionSearchPlaceholder")}
-              clearLabel={t("clearCollectionSearch")}
-              className="w-40 sm:w-56"
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => setCollapsedIds(new Set())}
-              aria-label={t("expandAll")}
-              title={t("expandAll")}
-            >
-              <UnfoldVertical aria-hidden />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={collapseAll}
-              aria-label={t("collapseAll")}
-              title={t("collapseAll")}
-            >
-              <FoldVertical aria-hidden />
-            </Button>
-          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={collapseAll}
+            aria-label={t("collapseAll")}
+            title={t("collapseAll")}
+          >
+            <FoldVertical aria-hidden />
+          </Button>
         </div>
 
         <p className="mb-2 text-xs text-muted-foreground">
@@ -509,25 +521,23 @@ export function CollectionsPanel({ tree }: { tree: CollectionNode[] }) {
         </p>
 
         {nodes.length === 0 ? (
-          <div className="flex flex-col items-center rounded-lg border border-dashed px-4 py-10 text-center">
-            <FolderTree className="size-5 text-muted-foreground/50" />
-            <p className="mt-2 text-sm text-muted-foreground">{t("noCollections")}</p>
-            <p className="mt-1 text-xs text-muted-foreground/70">{t("noCollectionsHint")}</p>
-          </div>
+          <LibraryEmpty
+            icon={<FolderTree />}
+            title={t("noCollections")}
+            description={t("noCollectionsHint")}
+            className="border-0 py-6"
+          />
         ) : visible.length === 0 ? (
-          <div className="flex flex-col items-center rounded-lg border border-dashed px-4 py-10 text-center">
-            <SearchX className="size-5 text-muted-foreground/50" />
-            <p className="mt-2 text-sm text-muted-foreground">{t("collectionSearchEmpty")}</p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="mt-3"
-              onClick={() => setQuery("")}
-            >
-              {t("clearCollectionSearch")}
-            </Button>
-          </div>
+          <LibraryEmpty
+            icon={<SearchX />}
+            title={t("collectionSearchEmpty")}
+            action={
+              <Button type="button" variant="outline" size="sm" onClick={() => setQuery("")}>
+                {t("clearCollectionSearch")}
+              </Button>
+            }
+            className="border-0 py-6"
+          />
         ) : (
           <CollectionTree
             nodes={visible}
@@ -565,7 +575,7 @@ export function CollectionsPanel({ tree }: { tree: CollectionNode[] }) {
             {t("dropRoot")}
           </div>
         )}
-      </section>
+      </RailSection>
 
       <CollectionCreateDialog
         open={dialog?.kind === "create"}
@@ -592,6 +602,6 @@ export function CollectionsPanel({ tree }: { tree: CollectionNode[] }) {
         node={dialogNode}
         onSubmit={deleteInDialog}
       />
-    </div>
+    </LibraryRail>
   );
 }

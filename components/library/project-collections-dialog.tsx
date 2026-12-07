@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { Folder, Loader2, Search } from "lucide-react";
 
 import { CheckBoxVisual } from "@/components/library/tree-checkbox";
+import { LibraryEmpty } from "@/components/library/primitives";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,7 +18,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
-import { LibraryApiError, libraryApi } from "@/lib/library/client";
+import { libraryApi } from "@/lib/library/client";
+import { errorText } from "@/lib/library/errors";
 import { flattenCollections } from "@/lib/library/projects";
 import type { CollectionNode, Project } from "@/lib/library/types";
 import { cn } from "@/lib/utils";
@@ -95,11 +97,7 @@ export function ProjectCollectionsDialog({
       onOpenChange(false);
       router.refresh();
     } catch (caught) {
-      setError(
-        caught instanceof LibraryApiError
-          ? caught.message
-          : t("projectCollectionsFailed"),
-      );
+      setError(errorText(caught, t));
     } finally {
       setSaving(false);
     }
@@ -134,9 +132,11 @@ export function ProjectCollectionsDialog({
 
           <div className="max-h-[52svh] space-y-0.5 overflow-y-auto pr-1">
             {options.length === 0 ? (
-              <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-                {t("projectCollectionsEmpty")}
-              </p>
+              <LibraryEmpty
+                icon={<Folder />}
+                title={t("projectCollectionsEmpty")}
+                className="border-0 py-6"
+              />
             ) : visible.length === 0 ? (
               <p className="px-2 py-3 text-center text-xs text-muted-foreground">
                 {t("organizeNoMatch")}
@@ -159,7 +159,7 @@ export function ProjectCollectionsDialog({
                   >
                     <CheckBoxVisual state={checked} />
                     <Folder className="size-3.5 shrink-0 text-muted-foreground/80" />
-                    <span className="min-w-0 flex-1 truncate">{option.name}</span>
+                    <span className="min-w-0 flex-1 line-clamp-2 break-words">{option.name}</span>
                     <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                       {t("countPapers", { count: option.totalCount })}
                     </span>
@@ -168,7 +168,7 @@ export function ProjectCollectionsDialog({
               })
             )}
           </div>
-          <p className="text-xs text-muted-foreground/70">
+          <p className="text-xs tabular-nums text-muted-foreground/70">
             {t("projectCollectionsCount", { count: selected.size })}
           </p>
         </div>

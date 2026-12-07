@@ -2,15 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Plus, X } from "lucide-react";
+import { Filter, Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { LibraryEmpty } from "@/components/library/primitives";
 import { useLibraryOrganize } from "@/components/library/library-organize-context";
 import { OWNERSHIP_FILTERS, PAPER_KINDS, READING_STATUSES } from "@/lib/library/constants";
 import { flattenCollections } from "@/lib/library/projects";
-import { cn } from "@/lib/utils";
 
 type Rule = { field: string; op: string; value: string };
 export type ViewFilter = {
@@ -89,6 +90,7 @@ export function ViewFilterEditor({
   const t = useTranslations("library");
   const { collections } = useLibraryOrganize();
   const collectionOptions = flattenCollections(collections);
+  const fieldLabel = (field: string) => (t.has(field) ? t(field) : field);
   const initialRows = rowsFromFilter(filter);
   const [rows, setRows] = useState<Rule[]>(initialRows ?? []);
   const [match, setMatch] = useState<"all" | "any">(filter.match === "any" ? "any" : "all");
@@ -249,7 +251,7 @@ export function ViewFilterEditor({
           value={row.value || "true"}
           onValueChange={(next) => update(index, { value: next ?? "true" })}
         >
-          <SelectTrigger className="h-8 w-full" aria-label={row.field}>
+          <SelectTrigger className="h-8 w-full" aria-label={fieldLabel(row.field)}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -265,8 +267,8 @@ export function ViewFilterEditor({
         onChange={(event) => update(index, { value: event.target.value })}
         className="h-8"
         inputMode={NUMBER_FIELDS.has(row.field) ? "numeric" : undefined}
-        placeholder={row.field === "tag" ? "topic/subtopic" : ""}
-        aria-label={row.field}
+        placeholder={row.field === "tag" ? t("tagPathExample") : undefined}
+        aria-label={fieldLabel(row.field)}
       />
     );
   };
@@ -275,7 +277,7 @@ export function ViewFilterEditor({
     <div className="space-y-2">
       {advanced ? (
         <div>
-          <textarea
+          <Textarea
             value={raw}
             onChange={(event) => {
               setRaw(event.target.value);
@@ -289,12 +291,14 @@ export function ViewFilterEditor({
             rows={8}
             spellCheck={false}
             aria-label={t("filterJson")}
-            className={cn(
-              "w-full rounded-lg border-2 bg-transparent p-2 font-mono text-xs leading-relaxed outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-input/30",
-              rawError ? "border-destructive/60" : "border-input",
-            )}
+            aria-invalid={rawError !== null}
+            className="text-xs leading-relaxed"
           />
-          {rawError && <p className="mt-1 text-xs text-destructive">{rawError}</p>}
+          {rawError && (
+            <p role="alert" className="mt-1 text-xs text-destructive">
+              {rawError}
+            </p>
+          )}
         </div>
       ) : (
         <>
@@ -309,7 +313,7 @@ export function ViewFilterEditor({
                 value={match}
                 onValueChange={(next) => setMatch((next as "all" | "any") ?? "all")}
               >
-                <SelectTrigger className="h-7 w-20 text-xs" aria-label={t("matchLabel")}>
+                <SelectTrigger className="h-8 w-24 text-xs" aria-label={t("matchLabel")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -318,14 +322,22 @@ export function ViewFilterEditor({
                 </SelectContent>
               </Select>
             </div>
-            <Button type="button" variant="outline" size="xs" onClick={() => setRows((current) => [...current, { field: "status", op: "eq", value: "unread" }])}>
-              <Plus /> {t("addCondition")}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                setRows((current) => [...current, { field: "status", op: "eq", value: "unread" }])
+              }
+            >
+              <Plus data-icon="inline-start" /> {t("addCondition")}
             </Button>
           </div>
           {rows.length === 0 ? (
-            <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-              {t("noConditions")}
-            </p>
+            <LibraryEmpty
+              icon={<Filter />}
+              title={t("noConditions")}
+              className="border-0 py-6"
+            />
           ) : (
             <div className="space-y-1.5">
               {rows.map((row, index) => (
@@ -366,7 +378,7 @@ export function ViewFilterEditor({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     aria-label={t("removeCondition")}
                     onClick={() => setRows((current) => current.filter((_, i) => i !== index))}
                     className="shrink-0 text-muted-foreground"

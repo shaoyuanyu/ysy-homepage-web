@@ -178,7 +178,7 @@ function CollectionBranch({
           <Link
             href={`/library?collection=${node.id}`}
             title={node.name}
-            className="block truncate text-sm font-medium underline-offset-2 hover:underline"
+            className="block line-clamp-2 break-words text-sm font-medium underline-offset-2 hover:underline"
           >
             {node.name}
           </Link>

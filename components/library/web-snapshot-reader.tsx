@@ -2,12 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowLeft, Download, ExternalLink, Loader2 } from "lucide-react";
+import { ArrowLeft, Clock, Download, ExternalLink, FileWarning, Globe, Loader2 } from "lucide-react";
 
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { LibraryEmpty, LibraryError } from "@/components/library/primitives";
 import { buttonVariants } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Link } from "@/lib/i18n/navigation";
-import { LibraryApiError, libraryApi } from "@/lib/library/client";
+import { libraryApi } from "@/lib/library/client";
+import { errorDetail, errorText } from "@/lib/library/errors";
 import { compactDate, domainOf } from "@/lib/library/format";
 import type {
   PaperDetail,
@@ -26,9 +28,12 @@ const WINDOW_CHARS = 50_000;
 export function WebSnapshotReader({
   paper,
   snapshots,
+  backHref,
 }: {
   paper: PaperDetail;
   snapshots: WebSnapshot[];
+  /** 返回论文的地址（服务端已按 `?from=` 处理好） */
+  backHref: string;
 }) {
   const t = useTranslations("library");
   const [activeId, setActiveId] = useState(
@@ -41,13 +46,16 @@ export function WebSnapshotReader({
   const [status, setStatus] = useState<SnapshotTextStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [moreError, setMoreError] = useState<unknown>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!activeId) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setMoreError(null);
     setText("");
     setNextOffset(null);
     libraryApi<WebSnapshotText>(`/snapshots/${activeId}/text?offset=0&maxChars=${WINDOW_CHARS}`)
@@ -60,7 +68,7 @@ export function WebSnapshotReader({
       })
       .catch((caught) => {
         if (cancelled) return;
-        setError(caught instanceof LibraryApiError ? caught.message : t("actionFailed"));
+        setError(caught);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -68,12 +76,12 @@ export function WebSnapshotReader({
     return () => {
       cancelled = true;
     };
-  }, [activeId, t]);
+  }, [activeId, reloadKey]);
 
   const loadMore = async () => {
     if (nextOffset == null || !activeId) return;
     setLoadingMore(true);
-    setError(null);
+    setMoreError(null);
     try {
       const result = await libraryApi<WebSnapshotText>(
         `/snapshots/${activeId}/text?offset=${nextOffset}&maxChars=${WINDOW_CHARS}`,
@@ -82,7 +90,8 @@ export function WebSnapshotReader({
       setTotalChars(result.charCount);
       setNextOffset(result.nextOffset);
     } catch (caught) {
-      setError(caught instanceof LibraryApiError ? caught.message : t("actionFailed"));
+      // 续读失败要如实报错：正文已经显示出来的部分不能假装加载完了
+      setMoreError(caught);
     } finally {
       setLoadingMore(false);
     }
@@ -114,31 +123,46 @@ export function WebSnapshotReader({
   const pending = !loading && !error && status === "pending";
   const failed = !loading && !error && status === "failed";
 
+  // 高度与 PdfReader 同一套算法：站点页头 3.5rem + 外壳 pt-4 / pb-6 = 6rem
   return (
-    <div className="flex h-[calc(100svh-11rem)] min-h-[520px] flex-col overflow-hidden rounded-xl border bg-background">
-      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+    <div className="flex h-[calc(100svh-6rem)] min-h-[26rem] flex-col overflow-hidden rounded-xl border bg-card">
+      <div
+        role="toolbar"
+        aria-label={t("readerToolbar")}
+        className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b px-3 py-2"
+      >
         <Link
-          href={`/library/papers/${paper.id}`}
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          href={backHref}
+          data-slot="button"
+          className={cn(
+            buttonVariants({ variant: "ghost", size: "default" }),
+            "text-muted-foreground",
+          )}
         >
-          <ArrowLeft className="size-3.5" /> {t("backToPaper")}
+          <ArrowLeft data-icon="inline-start" className="size-4" /> {t("backToPaper")}
         </Link>
-        <span className="mx-1 hidden h-4 w-px bg-border sm:block" />
-        <span className="max-w-[38vw] truncate text-xs font-medium">{paper.title}</span>
-        {domain && (
-          <a
-            href={url}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-            title={url}
-          >
-            <span className="truncate">{domain}</span>
-            <ExternalLink className="size-3 shrink-0" />
-          </a>
-        )}
+        <span className="min-w-0 flex-1 basis-32 truncate text-sm font-medium" title={paper.title}>
+          {paper.title}
+        </span>
 
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5">
+          {domain && (
+            <a
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+              data-slot="button"
+              aria-label={t("readerOpenInNewTab")}
+              title={url}
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "default" }),
+                "min-w-0 text-muted-foreground",
+              )}
+            >
+              <span className="truncate">{domain}</span>
+              <ExternalLink data-icon="inline-end" className="size-4" />
+            </a>
+          )}
           {snapshots.length > 1 && (
             <Select
               items={versionItems}
@@ -164,9 +188,12 @@ export function WebSnapshotReader({
             href={`/api/library/snapshots/${active.id}/content`}
             download
             data-slot="button"
-            className={buttonVariants({ variant: "outline", size: "xs" })}
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "default" }),
+              "text-muted-foreground",
+            )}
           >
-            <Download data-icon="inline-start" /> {t("downloadHtml")}
+            <Download data-icon="inline-start" className="size-4" /> {t("downloadHtml")}
           </a>
         </div>
       </div>
@@ -177,7 +204,7 @@ export function WebSnapshotReader({
             <span>{t("webFetchedAt", { date: compactDate(active.fetchedAt ?? active.createdAt) })}</span>
             <span className="tabular-nums">{t("webChars", { count: totalChars || active.charCount })}</span>
             {active.isPrimary && (
-              <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+              <span className="rounded bg-muted px-1.5 py-0.5 text-foreground">
                 {t("webPrimary")}
               </span>
             )}
@@ -189,9 +216,7 @@ export function WebSnapshotReader({
                     ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                     : status === "empty"
                       ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                      : status === "failed"
-                        ? "bg-destructive/10 text-destructive"
-                        : "bg-muted text-muted-foreground",
+                      : "bg-muted text-muted-foreground",
                 )}
               >
                 {t.has(`snapshotText_${status}`) ? t(`snapshotText_${status}`) : status}
@@ -200,37 +225,65 @@ export function WebSnapshotReader({
           </div>
 
           {loading && (
-            <p className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" /> {t("webTextLoading")}
-            </p>
+            <LibraryEmpty
+              className="border-0"
+              icon={<Loader2 className="animate-spin" />}
+              title={t("webTextLoading")}
+            />
           )}
 
-          {error && (
-            <p role="alert" className="py-8 text-sm text-destructive">
-              {error}
-            </p>
+          {error != null && (
+            <div role="alert">
+              <LibraryError
+                icon={<FileWarning />}
+                title={t("webTextFailed")}
+                description={errorText(error, t)}
+                detail={errorDetail(error)}
+                action={
+                  <button
+                    type="button"
+                    data-slot="button"
+                    onClick={() => setReloadKey((key) => key + 1)}
+                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                  >
+                    {t("retry")}
+                  </button>
+                }
+              />
+            </div>
           )}
 
-          {pending && <p className="py-8 text-sm text-muted-foreground">{t("webTextPending")}</p>}
+          {pending && (
+            <LibraryEmpty
+              className="border-0"
+              icon={<Clock />}
+              title={t("webTextPending")}
+            />
+          )}
 
           {failed && (
-            <div className="py-8 text-sm">
-              <p className="font-medium">{t("webExtractFailed")}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{t("webSaveHint")}</p>
-            </div>
+            <LibraryError
+              icon={<FileWarning />}
+              title={t("webExtractFailed")}
+              description={t("webSaveHint")}
+            />
           )}
 
           {empty && (
-            <div className="py-8 text-sm">
-              <p className="font-medium">{t("webTextEmpty")}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{t("webSaveHint")}</p>
-              <Link
-                href={`/library/papers/${paper.id}`}
-                className="mt-3 inline-block text-xs underline underline-offset-4"
-              >
-                {t("backToPaper")}
-              </Link>
-            </div>
+            <LibraryEmpty
+              icon={<Globe />}
+              title={t("webTextEmpty")}
+              description={t("webSaveHint")}
+              action={
+                <Link
+                  href={backHref}
+                  data-slot="button"
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                >
+                  {t("backToPaper")}
+                </Link>
+              }
+            />
           )}
 
           {!loading && !error && paragraphs.length > 0 && (
@@ -247,14 +300,24 @@ export function WebSnapshotReader({
             </div>
           )}
 
-          {!loading && !error && nextOffset != null && (
+          {moreError != null && (
+            <p role="alert" className="mt-6 text-sm text-destructive">
+              {errorText(moreError, t)}
+            </p>
+          )}
+
+          {!loading && error == null && nextOffset != null && (
             <button
               type="button"
+              data-slot="button"
               onClick={() => void loadMore()}
               disabled={loadingMore}
-              className="mt-6 inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+              className={cn(
+                buttonVariants({ variant: "outline", size: "default" }),
+                "mt-6 text-muted-foreground",
+              )}
             >
-              {loadingMore && <Loader2 className="size-3.5 animate-spin" />}
+              {loadingMore && <Loader2 data-icon="inline-start" className="size-4 animate-spin" />}
               {loadingMore ? t("webTextLoading") : t("webLoadMore")}
             </button>
           )}

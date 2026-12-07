@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import { CloudOff } from "lucide-react";
 
 import { TrashPanel } from "@/components/library/trash-panel";
+import { LibraryError, LibraryPageHeader } from "@/components/library/primitives";
+import { RetryButton } from "@/components/library/retry-button";
+import { errorDetail } from "@/lib/library/errors";
 import { listTrash } from "@/lib/library/server";
 import type { PaperPage } from "@/lib/library/types";
 
@@ -20,20 +24,23 @@ export async function generateMetadata({
 export default async function TrashPage() {
   const t = await getTranslations("library");
   let page: PaperPage = { items: [], nextCursor: null, hasMore: false };
-  let error = false;
+  let caught: unknown = null;
   try {
     page = await listTrash();
-  } catch {
-    error = true;
+  } catch (error) {
+    caught = error;
   }
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">{t("trash")}</h2>
-        <p className="text-sm text-muted-foreground">{t("trashHint")}</p>
-      </div>
-      {error ? (
-        <p className="text-sm text-muted-foreground">{t("backendError")}</p>
+    <div className="min-w-0">
+      <LibraryPageHeader title={t("trash")} description={t("trashHint")} />
+      {caught ? (
+        <LibraryError
+          icon={<CloudOff />}
+          title={t("backendError")}
+          description={t("backendErrorHint")}
+          detail={errorDetail(caught)}
+          action={<RetryButton />}
+        />
       ) : (
         <TrashPanel papers={page.items} />
       )}

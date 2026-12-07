@@ -21,19 +21,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { errorText } from "@/lib/library/errors";
 import type { CollectionNode } from "@/lib/library/types";
 
 /**
  * 集合管理的四个弹窗：新建（含子集合）、编辑、移动、删除。
  *
  * 都做成受控组件、由 `CollectionsPanel` 决定开关；提交失败时保持打开并显示
- * 后端原文（同名冲突 409 之类），不做「关了弹窗但没生效」的假成功。
+ * 本地化的错误文案（按状态码归类，不把后端英文原文抛给用户），
+ * 不做「关了弹窗但没生效」的假成功。
  * 移动与删除单独成窗：拖拽是快捷路径，键盘/触屏用户走弹窗这条等价路径。
  */
-
-function errorText(caught: unknown, fallback: string): string {
-  return caught instanceof Error && caught.message ? caught.message : fallback;
-}
 
 interface CommonProps {
   open: boolean;
@@ -73,7 +71,7 @@ export function CollectionCreateDialog({
       await onSubmit({ name: trimmed, description: description.trim() });
       onOpenChange(false);
     } catch (caught) {
-      setError(errorText(caught, t("actionFailed")));
+      setError(errorText(caught, t));
     } finally {
       setBusy(false);
     }
@@ -104,7 +102,11 @@ export function CollectionCreateDialog({
             rows={2}
             className="min-h-14"
           />
-          {error && <p className="text-xs text-destructive">{error}</p>}
+          {error && (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
               {t("cancel")}
@@ -152,7 +154,7 @@ export function CollectionEditDialog({
       await onSubmit({ name: trimmed, description: description.trim() });
       onOpenChange(false);
     } catch (caught) {
-      setError(errorText(caught, t("actionFailed")));
+      setError(errorText(caught, t));
     } finally {
       setBusy(false);
     }
@@ -181,7 +183,11 @@ export function CollectionEditDialog({
             rows={3}
             className="min-h-16"
           />
-          {error && <p className="text-xs text-destructive">{error}</p>}
+          {error && (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
               {t("cancel")}
@@ -239,7 +245,7 @@ export function CollectionMoveDialog({
       await onSubmit(parentId);
       onOpenChange(false);
     } catch (caught) {
-      setError(errorText(caught, t("actionFailed")));
+      setError(errorText(caught, t));
     } finally {
       setBusy(false);
     }
@@ -269,7 +275,11 @@ export function CollectionMoveDialog({
               ))}
             </SelectContent>
           </Select>
-          {error && <p className="text-xs text-destructive">{error}</p>}
+          {error && (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
               {t("cancel")}
@@ -314,7 +324,7 @@ export function CollectionDeleteDialog({
       await onSubmit(mode);
       onOpenChange(false);
     } catch (caught) {
-      setError(errorText(caught, t("actionFailed")));
+      setError(errorText(caught, t));
     } finally {
       setBusy(false);
     }
@@ -375,7 +385,11 @@ export function CollectionDeleteDialog({
           {mode === "discard" && (
             <p className="text-xs text-destructive">{t("deleteDiscardWarning")}</p>
           )}
-          {error && <p className="text-xs text-destructive">{error}</p>}
+          {error && (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
               {t("cancel")}

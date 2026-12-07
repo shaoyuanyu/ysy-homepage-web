@@ -7,8 +7,11 @@ import { Activity, Check, Copy, Database, KeyRound, Link2, Trash2 } from "lucide
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { toast } from "@/components/ui/toast";
+import { LibraryPanel } from "@/components/library/primitives";
 import { cn } from "@/lib/utils";
-import { LibraryApiError, libraryApi } from "@/lib/library/client";
+import { libraryApi } from "@/lib/library/client";
+import { errorText } from "@/lib/library/errors";
 import { flattenCollections } from "@/lib/library/projects";
 import type {
   CollectionNode,
@@ -19,7 +22,7 @@ import type {
   Token,
   TokenCreated,
 } from "@/lib/library/types";
-import { shortDate } from "@/lib/library/format";
+import { bytesLabel, compactDate } from "@/lib/library/format";
 
 const personalScopes = [
   "papers:read",
@@ -38,7 +41,8 @@ export function SettingsPanel({
   collections,
   projects,
 }: {
-  meta: Meta | null;
+  /** 服务状态由页面负责：后端不可达时页面直接给错误态，不会把 null 传进来。 */
+  meta: Meta;
   tokens: Token[];
   exports: ExportToken[];
   collections: CollectionNode[];
@@ -58,16 +62,15 @@ export function SettingsPanel({
   const [exportScopeId, setExportScopeId] = useState("");
   const [exportAbstract, setExportAbstract] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
   const call = async (work: () => Promise<void>) => {
     setBusy(true);
-    setError(null);
     try {
       await work();
     } catch (caught) {
-      setError(caught instanceof LibraryApiError ? caught.message : t("actionFailed"));
+      // 令牌/导出链接的创建与撤销都是写操作：失败必须让用户知道
+      toast.add({ title: errorText(caught, t), type: "error" });
     } finally {
       setBusy(false);
     }
@@ -123,9 +126,14 @@ export function SettingsPanel({
   });
 
   const copy = async (value: string, key: string) => {
-    await navigator.clipboard.writeText(value);
-    setCopied(key);
-    setTimeout(() => setCopied(null), 1600);
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(key);
+      setTimeout(() => setCopied(null), 1600);
+    } catch {
+      // 剪贴板不可用（无权限 / 非安全上下文）：不能假装复制成功
+      toast.add({ title: t("actionFailed"), type: "error" });
+    }
   };
 
   const collectionOptions = flattenCollections(collections);
@@ -144,39 +152,41 @@ export function SettingsPanel({
 
   return (
     <div className="space-y-4">
-      {error && <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">{error}</div>}
+      <LibraryPanel
+        title={
+          <span className="flex items-center gap-2">
+            <Activity className="size-4" aria-hidden /> {t("paperdbStatus")}
+          </span>
+        }
+      >
+        <dl className="grid gap-3 text-xs sm:grid-cols-3">
+          <div className="flex flex-col gap-0.5">
+            <dt className="text-muted-foreground">{t("version")}</dt>
+            <dd className="font-mono text-sm">{meta.version}</dd>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <dt className="text-muted-foreground">{t("storage")}</dt>
+            <dd className="text-sm tabular-nums">
+              {meta.storage.backend} · {bytesLabel(meta.storage.bytesUsed)}
+            </dd>
+          </div>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <dt className="text-muted-foreground">{t("datasets")}</dt>
+            <dd className="break-words text-sm">
+              {meta.datasets.map((item) => `${item.scheme} ${item.version}`).join(" · ")}
+            </dd>
+          </div>
+        </dl>
+      </LibraryPanel>
 
-      <section className="rounded-xl border p-4">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <Activity className="size-4" /> {t("paperdbStatus")}
-        </h2>
-        {meta ? (
-          <dl className="mt-3 grid gap-3 text-xs sm:grid-cols-3">
-            <div className="flex flex-col gap-0.5">
-              <dt className="text-muted-foreground">{t("version")}</dt>
-              <dd className="font-mono text-sm">{meta.version}</dd>
-            </div>
-            <div className="flex flex-col gap-0.5">
-              <dt className="text-muted-foreground">{t("storage")}</dt>
-              <dd className="text-sm">
-                {meta.storage.backend} · {(meta.storage.bytesUsed / 1024 / 1024).toFixed(1)} MB
-              </dd>
-            </div>
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <dt className="text-muted-foreground">{t("datasets")}</dt>
-              <dd className="break-words text-sm">
-                {meta.datasets.map((item) => `${item.scheme} ${item.version}`).join(" · ")}
-              </dd>
-            </div>
-          </dl>
-        ) : (
-          <p className="mt-2 text-xs text-muted-foreground">{t("backendError")}</p>
-        )}
-      </section>
-
-      <section className="rounded-xl border p-4">
-        <h2 className="flex items-center gap-2 text-sm font-semibold"><KeyRound className="size-4" /> {t("personalTokens")}</h2>
-        <p className="mt-1 text-xs text-muted-foreground">{t("personalTokensHint")}</p>
+      <LibraryPanel
+        title={
+          <span className="flex items-center gap-2">
+            <KeyRound className="size-4" aria-hidden /> {t("personalTokens")}
+          </span>
+        }
+      >
+        <p className="text-xs text-muted-foreground">{t("personalTokensHint")}</p>
         <div className="mt-3 flex flex-col gap-3">
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1 text-xs">
@@ -185,9 +195,10 @@ export function SettingsPanel({
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 className="w-48"
-                placeholder="raycast / scripts"
+                placeholder={t("tokenNamePlaceholder")}
               />
             </label>
+            {/* 这一页唯一的黑色主操作；导出链接的创建用 outline，避免两个黑按钮抢焦点 */}
             <Button type="button" onClick={() => void createToken()} disabled={busy}>
               {t("createToken")}
             </Button>
@@ -214,7 +225,7 @@ export function SettingsPanel({
                       : "border-border text-muted-foreground hover:bg-accent hover:text-foreground",
                   )}
                 >
-                  {active && <Check className="size-3" />}
+                  {active && <Check className="size-3" aria-hidden />}
                   {scope}
                 </button>
               );
@@ -222,7 +233,7 @@ export function SettingsPanel({
           </div>
         </div>
         {created && (
-          <div className="mt-3 rounded-md border border-emerald-500/30 bg-emerald-500/5 p-2 text-xs">
+          <div className="mt-3 rounded-lg border bg-muted/40 p-2 text-xs">
             <p className="font-medium">{t("tokenOnce")}</p>
             <div className="mt-1 flex items-center gap-2">
               <code className="min-w-0 flex-1 break-all font-mono text-xs">{created.token}</code>
@@ -234,7 +245,7 @@ export function SettingsPanel({
                 onClick={() => void copy(created.token, "token")}
                 className="shrink-0"
               >
-                {copied === "token" ? <Check /> : <Copy />}
+                {copied === "token" ? <Check aria-hidden /> : <Copy aria-hidden />}
               </Button>
             </div>
           </div>
@@ -246,8 +257,8 @@ export function SettingsPanel({
             <div key={token.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2">
               <span className="font-medium">{token.name}</span>
               <code className="font-mono text-xs text-muted-foreground">{token.prefix}…</code>
-              <span className="ml-auto text-muted-foreground">
-                {token.lastUsedAt ? shortDate(token.lastUsedAt) : t("neverUsed")}
+              <span className="ml-auto tabular-nums text-muted-foreground">
+                {token.lastUsedAt ? compactDate(token.lastUsedAt) : t("neverUsed")}
               </span>
               {token.revokedAt ? (
                 <span className="text-destructive">{t("revoked")}</span>
@@ -255,7 +266,7 @@ export function SettingsPanel({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="xs"
+                  size="sm"
                   onClick={() => void revokeToken(token.id)}
                   className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                 >
@@ -267,11 +278,16 @@ export function SettingsPanel({
           ))}
           {tokens.length === 0 && <p className="py-2 text-muted-foreground">{t("noTokens")}</p>}
         </div>
-      </section>
+      </LibraryPanel>
 
-      <section className="rounded-xl border p-4">
-        <h2 className="flex items-center gap-2 text-sm font-semibold"><Link2 className="size-4" /> {t("exportLinks")}</h2>
-        <p className="mt-1 text-xs text-muted-foreground">{t("exportLinksHint")}</p>
+      <LibraryPanel
+        title={
+          <span className="flex items-center gap-2">
+            <Link2 className="size-4" aria-hidden /> {t("exportLinks")}
+          </span>
+        }
+      >
+        <p className="text-xs text-muted-foreground">{t("exportLinksHint")}</p>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1 text-xs">
             <span className="text-muted-foreground">{t("tokenName")}</span>
@@ -357,6 +373,7 @@ export function SettingsPanel({
           </label>
           <Button
             type="button"
+            variant="outline"
             onClick={() => void createExport()}
             disabled={busy || (exportScope !== "library" && !exportScopeId)}
           >
@@ -364,7 +381,7 @@ export function SettingsPanel({
           </Button>
         </div>
         {exportCreated && (
-          <div className="mt-3 rounded-md border border-emerald-500/30 bg-emerald-500/5 p-2 text-xs">
+          <div className="mt-3 rounded-lg border bg-muted/40 p-2 text-xs">
             <div className="flex items-center gap-2">
               <code className="min-w-0 flex-1 break-all font-mono text-xs">{exportCreated.url}</code>
               <Button
@@ -375,7 +392,7 @@ export function SettingsPanel({
                 onClick={() => void copy(exportCreated.url, "export")}
                 className="shrink-0"
               >
-                {copied === "export" ? <Check /> : <Copy />}
+                {copied === "export" ? <Check aria-hidden /> : <Copy aria-hidden />}
               </Button>
             </div>
           </div>
@@ -385,56 +402,62 @@ export function SettingsPanel({
             <div key={token.id} className="flex flex-wrap items-center gap-2 py-2">
               <span className="font-medium">{token.name}</span>
               <span className="text-muted-foreground">{scopeLabel(token)}</span>
-              <span className="text-muted-foreground">{t("accessCount", { count: token.accessCount })}</span>
-              <span className="ml-auto text-muted-foreground">{shortDate(token.createdAt)}</span>
+              <span className="tabular-nums text-muted-foreground">
+                {t("accessCount", { count: token.accessCount })}
+              </span>
+              <span className="ml-auto tabular-nums text-muted-foreground">
+                {compactDate(token.createdAt)}
+              </span>
               {token.revokedAt ? (
                 <span className="text-destructive">{t("revoked")}</span>
               ) : (
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-xs"
+                  size="icon-sm"
                   aria-label={t("revoke")}
+                  title={t("revoke")}
                   onClick={() => void revokeExport(token.id)}
                   className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                 >
-                  <Trash2 />
+                  <Trash2 aria-hidden />
                 </Button>
               )}
             </div>
           ))}
           {exportTokens.length === 0 && <p className="py-2 text-muted-foreground">{t("noExportLinks")}</p>}
         </div>
-      </section>
+      </LibraryPanel>
 
-      {meta && (
-        <section className="rounded-xl border p-4 text-xs">
-          <h2 className="flex items-center gap-2 text-sm font-semibold">
-            <Database className="size-4" /> {t("datasets")}
-          </h2>
-          <div className="mt-2 space-y-1">
-            {meta.datasets.map((dataset) => (
-              <div
-                key={`${dataset.scheme}-${dataset.version}`}
-                className="flex flex-wrap items-center gap-2"
-              >
-                <span className="font-mono text-xs font-medium uppercase">{dataset.scheme}</span>
-                <span className="tabular-nums">{dataset.version}</span>
-                {/* label 与「scheme + version」重复时不再重复打印（上游就是这么给的） */}
-                {dataset.label.trim().toLowerCase() !==
-                  `${dataset.scheme} ${dataset.version}`.trim().toLowerCase() && (
-                  <span className="text-muted-foreground">{dataset.label}</span>
-                )}
-                {dataset.isCurrent && (
-                  <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
-                    {t("current")}
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      <LibraryPanel
+        title={
+          <span className="flex items-center gap-2">
+            <Database className="size-4" aria-hidden /> {t("datasets")}
+          </span>
+        }
+      >
+        <div className="space-y-1 text-xs">
+          {meta.datasets.map((dataset) => (
+            <div
+              key={`${dataset.scheme}-${dataset.version}`}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <span className="font-mono text-xs font-medium uppercase">{dataset.scheme}</span>
+              <span className="tabular-nums">{dataset.version}</span>
+              {/* label 与「scheme + version」重复时不再重复打印（上游就是这么给的） */}
+              {dataset.label.trim().toLowerCase() !==
+                `${dataset.scheme} ${dataset.version}`.trim().toLowerCase() && (
+                <span className="text-muted-foreground">{dataset.label}</span>
+              )}
+              {dataset.isCurrent && (
+                <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
+                  {t("current")}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      </LibraryPanel>
     </div>
   );
 }

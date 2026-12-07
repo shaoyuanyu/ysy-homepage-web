@@ -3,12 +3,14 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, RotateCcw, Trash2 } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
+import { LibraryEmpty, LibraryPanel } from "@/components/library/primitives";
 import { Link } from "@/lib/i18n/navigation";
-import { LibraryApiError, libraryApi } from "@/lib/library/client";
+import { libraryApi } from "@/lib/library/client";
+import { errorText } from "@/lib/library/errors";
 import { venueLine } from "@/lib/library/format";
 import type { PaperSummary } from "@/lib/library/types";
 
@@ -17,17 +19,16 @@ export function TrashPanel({ papers }: { papers: PaperSummary[] }) {
   const t = useTranslations("library");
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   const restore = async (paper: PaperSummary) => {
     setBusy(paper.id);
-    setError(null);
     try {
       await libraryApi(`/papers/${paper.id}/restore`, { method: "POST" });
       toast.add({ title: t("paperRestored"), type: "success" });
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof LibraryApiError ? caught.message : t("actionFailed"));
+      // 恢复失败必须让用户知道：静默失败会让人以为论文已经回到文献库
+      toast.add({ title: errorText(caught, t), type: "error" });
     } finally {
       setBusy(null);
     }
@@ -35,29 +36,31 @@ export function TrashPanel({ papers }: { papers: PaperSummary[] }) {
 
   if (papers.length === 0) {
     return (
-      <div className="flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">
-        <Trash2 className="size-8 text-muted-foreground/50" />
-        <p className="mt-3 text-sm font-medium">{t("trashEmpty")}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{t("trashEmptyHint")}</p>
-        <Link
-          href="/library"
-          className="mt-5 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-        >
-          {t("backToLibrary")}
-        </Link>
-      </div>
+      <LibraryEmpty
+        icon={<Trash2 />}
+        title={t("trashEmpty")}
+        description={t("trashEmptyHint")}
+        action={
+          <Link
+            href="/library"
+            data-slot="button"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <ArrowLeft data-icon="inline-start" /> {t("backToLibrary")}
+          </Link>
+        }
+      />
     );
   }
 
   return (
-    <div className="space-y-3">
-      {error && <p className="text-xs text-destructive">{error}</p>}
-      <ul className="divide-y rounded-xl border bg-library-surface">
+    <LibraryPanel bodyClassName="p-0">
+      <ul className="divide-y">
         {papers.map((paper) => (
           <li key={paper.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
               <p className="line-clamp-2 text-sm font-medium">{paper.title}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
                 {paper.year}
                 {paper.venue ? ` · ${venueLine(paper.venue)}` : ""}
                 {paper.citekey ? ` · ${paper.citekey}` : ""}
@@ -70,12 +73,15 @@ export function TrashPanel({ papers }: { papers: PaperSummary[] }) {
               disabled={busy !== null}
               onClick={() => void restore(paper)}
             >
-              {busy === paper.id ? <RotateCcw className="animate-spin" /> : <RotateCcw />}
+              <RotateCcw
+                data-icon="inline-start"
+                className={busy === paper.id ? "animate-spin" : undefined}
+              />
               {t("restore")}
             </Button>
           </li>
         ))}
       </ul>
-    </div>
+    </LibraryPanel>
   );
 }

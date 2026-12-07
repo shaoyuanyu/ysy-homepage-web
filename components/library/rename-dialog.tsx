@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Pencil } from "lucide-react";
 
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -15,6 +15,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { errorText } from "@/lib/library/errors";
 
 /**
  * 集合 / 视图 / 项目的重命名弹窗。
@@ -50,7 +51,7 @@ export function RenameDialog({
       await onRename(next);
       setOpen(false);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t("actionFailed"));
+      setError(errorText(caught, t));
     } finally {
       setBusy(false);
     }
@@ -69,14 +70,15 @@ export function RenameDialog({
     >
       <DialogTrigger
         render={
-          <button
+          <Button
             type="button"
-            className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+            variant="ghost"
+            size="icon-sm"
             aria-label={`${t("rename")} ${value}`}
             title={t("rename")}
           >
-            <Pencil />
-          </button>
+            <Pencil aria-hidden />
+          </Button>
         }
       />
       <DialogContent className="sm:max-w-sm">
@@ -91,7 +93,11 @@ export function RenameDialog({
             aria-label={t("rename")}
             autoFocus
           />
-          {error && <p className="text-xs text-destructive">{error}</p>}
+          {error && (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={busy}>
               {t("cancel")}

@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { ArrowLeft, FileQuestion } from "lucide-react";
+import { ArrowLeft, CloudOff, FileQuestion } from "lucide-react";
 
 import { WorkspaceDetail } from "@/components/library/workspace-detail";
+import { LibraryEmpty, LibraryError } from "@/components/library/primitives";
+import { RetryButton } from "@/components/library/retry-button";
 import { buttonVariants } from "@/components/ui/button";
 import { Link } from "@/lib/i18n/navigation";
+import { errorDetail } from "@/lib/library/errors";
 import { PaperdbError, getWorkspace, listPapers } from "@/lib/library/server";
 import type { PaperSummary, ResearchWorkspaceDetail } from "@/lib/library/types";
 
@@ -42,32 +45,39 @@ export default async function WorkspacePage({ params }: { params: Promise<{ id: 
     papers = page.items;
   } catch (caught) {
     const notFound = caught instanceof PaperdbError && caught.status === 404;
+    const back = (
+      <Link
+        href="/library?staged=1"
+        data-slot="button"
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        <ArrowLeft data-icon="inline-start" /> {t("backToWorkspaces")}
+      </Link>
+    );
+    // 404 是中性空态（问号），其它失败才是错误态（云断开 + 后端原文小字）。
+    if (notFound) {
+      return (
+        <LibraryEmpty
+          icon={<FileQuestion />}
+          title={t("workspaceNotFound")}
+          description={t("workspaceNotFoundHint")}
+          action={back}
+        />
+      );
+    }
     return (
-      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed px-6 py-16 text-center">
-        <FileQuestion className="size-8 text-muted-foreground/50" />
-        <p className="mt-3 text-sm font-medium">
-          {notFound ? t("workspaceNotFound") : t("workspaceLoadFailed")}
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {notFound
-            ? t("workspaceNotFoundHint")
-            : caught instanceof PaperdbError
-              ? t("backendErrorHint")
-              : t("backendError")}
-        </p>
-        {!notFound && caught instanceof PaperdbError && caught.message && (
-          <p className="mt-2 max-w-md break-words font-mono text-xs text-muted-foreground/60">
-            {caught.message}
-          </p>
-        )}
-        <Link
-          href="/library/workspaces"
-          data-slot="button"
-          className={buttonVariants({ variant: "outline", size: "sm", className: "mt-5" })}
-        >
-          <ArrowLeft data-icon="inline-start" /> {t("backToWorkspaces")}
-        </Link>
-      </div>
+      <LibraryError
+        icon={<CloudOff />}
+        title={t("workspaceLoadFailed")}
+        description={t("backendErrorHint")}
+        detail={errorDetail(caught)}
+        action={
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {back}
+            <RetryButton />
+          </div>
+        }
+      />
     );
   }
 

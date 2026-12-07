@@ -16,20 +16,24 @@ import {
 
 import { RowCheckbox } from "@/components/library/row-checkbox";
 import { useLibraryOrganize } from "@/components/library/library-organize-context";
-import { flattenTagPaths } from "@/lib/library/tags";
+import { GradeBadges, LibraryEmpty } from "@/components/library/primitives";
+import { ProgressLabel, StatusGlyph } from "@/components/library/reading-progress";
+import { OrganizeDialog } from "@/components/library/organize-dialog";
+import { OwnershipBadge } from "@/components/library/ownership-badge";
+import { PaperMembershipLine } from "@/components/library/paper-membership-line";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { OrganizeDialog } from "@/components/library/organize-dialog";
-import { OwnershipBadge } from "@/components/library/ownership-badge";
-import { PaperMembershipLine } from "@/components/library/paper-membership-line";
-import { buttonVariants } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { toast } from "@/components/ui/toast";
 import { Link } from "@/lib/i18n/navigation";
-import { LibraryApiError, libraryApi } from "@/lib/library/client";
-import { authorLine, casLevel, ccfLevel, compactDate, venueShort } from "@/lib/library/format";
+import { libraryApi } from "@/lib/library/client";
+import { errorText } from "@/lib/library/errors";
+import { flattenTagPaths } from "@/lib/library/tags";
+import { authorLine, compactDate, venueShort } from "@/lib/library/format";
 import { OWNERSHIP_FILTERS, READING_STATUSES } from "@/lib/library/constants";
 import {
   buildCollectionSubtrees,
@@ -39,18 +43,22 @@ import {
 import type { PaperSummary } from "@/lib/library/types";
 import { cn } from "@/lib/utils";
 
-/** 状态点：未读是空心圈（默认态不该抢眼），其余状态才用实色。 */
-const statusDot: Record<string, string> = {
-  unread: "border border-muted-foreground/50 bg-transparent",
-  queued: "bg-amber-500",
-  reading: "bg-sky-500",
-  read: "bg-emerald-500",
-  skimmed: "bg-violet-500",
-};
+/* ------------------------------------------------------------------ *
+ * 行解剖
+ *
+ * 论文（标题 + 作者/标签 + 归属）｜发表（venue + 等级徽章）｜文件｜阅读｜添加
+ *
+ * - 标题 14px/medium、最多两行；作者最多 2 位 + et al.；`#topic` 最多 1 个 + `+N`
+ *   （纯文本、悬停下划线，不是药丸）。
+ * - 等级徽章改用全站 `lib/design/grade.ts`（与 /ccf · /venues 同一套），
+ *   不再是文献库私房的「A 级用暖色」。
+ * - 附件/批注是独立的「文件」列：「这篇能不能读、有没有笔记」。
+ * - 「阅读」列 = 状态 + 进度一个单元（状态点外套进度弧 + `12/30 页`），见
+ *   `reading-progress.tsx`；进度不再以 `p.N` 的形式挤在「文件」列里。
+ * - 集合/项目归属降为安静的文字条目（图标 + 名称），归类按钮收进悬停操作，
+ *   不再每行常驻一枚虚线按钮。
+ * ------------------------------------------------------------------ */
 
-/** 论文的第二行：作者 + 一级主题 + 附件/批注 + 调研状态。
- *  信息都收在这一行里，不再为「文件」「标签」各开一列——表格的固定列越少，
- *  标题列就能越宽（14px 下大部分题名可以单行收住）。 */
 export function PaperMeta({
   paper,
   showStaged = true,
@@ -69,50 +77,41 @@ export function PaperMeta({
   if (stacked) {
     return (
       <div className="mt-1 min-w-0 text-xs text-muted-foreground">
-        {authors !== "—" && (
+        {authors && (
           <span className="block truncate" title={authorLine(paper.authors, 12)}>
             {authors}
           </span>
         )}
         <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <OwnershipBadge ownership={paper.state.ownership} />
-          <TopicTags tags={paper.tags} limit={1} linkable={linkable} wrap />
-          <FileCount
-            pdfs={paper.counts.pdfFiles}
-            snapshots={paper.counts.webSnapshots}
-            annotations={paper.counts.annotations}
-          />
+          <TopicTags tags={paper.tags} limit={2} linkable={linkable} wrap />
           {showStaged && paper.staged && <StagedMark />}
         </div>
       </div>
     );
   }
   return (
-    <div className="mt-1 flex min-w-0 items-center gap-x-2.5 text-xs text-muted-foreground">
-      <OwnershipBadge ownership={paper.state.ownership} />
-      {authors !== "—" && (
+    // 行内第二行：20px 行盒（与标题行、venue 行同一套行距），归属徽章压到 h-5，
+    // 否则它 22px 的高度会把这一行顶高 2px、整行基线跟着错位。
+    <div className="flex min-h-5 min-w-0 items-center gap-x-2.5 text-xs leading-5 text-muted-foreground">
+      <OwnershipBadge ownership={paper.state.ownership} className="h-5 py-0" />
+      {authors && (
         <span className="min-w-0 flex-1 truncate" title={authorLine(paper.authors, 12)}>
           {authors}
         </span>
       )}
       <TopicTags tags={paper.tags} limit={1} linkable={linkable} />
-      <FileCount
-        pdfs={paper.counts.pdfFiles}
-        snapshots={paper.counts.webSnapshots}
-        annotations={paper.counts.annotations}
-      />
       {showStaged && paper.staged && <StagedMark />}
     </div>
   );
 }
 
-/** 调研工作区里的论文：列表现在会显式说明它们尚未入库，
- *  而不是让「14 篇文献」和 2 行结果互相矛盾。 */
+/** 调研工作区里的论文：列表显式说明它们尚未入库。 */
 function StagedMark() {
   const t = useTranslations("library");
   return (
     <span
-      className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground/75"
+      className="inline-flex shrink-0 items-center gap-1 text-xs leading-5 text-muted-foreground/75"
       title={t("stagedHint")}
     >
       <FlaskConical className="size-3 text-muted-foreground/55" />
@@ -132,9 +131,7 @@ function TopicTags({
   tags: string[];
   limit: number;
   className?: string;
-  /** 桌面表格里可点（按标签筛选）；移动端整卡已是 <a>，不能再嵌套 <a> */
   linkable?: boolean;
-  /** 移动端标签可换行：320px 下两个长标签并排会被各自截成半截 */
   wrap?: boolean;
 }) {
   const topics = tags.filter((path) => !path.startsWith("status/"));
@@ -151,33 +148,27 @@ function TopicTags({
     >
       {shown.map((path) => {
         const label = `#${path.split("/").pop()}`;
+        const className2 = cn(
+          "truncate text-xs leading-5 text-muted-foreground transition-colors hover:text-foreground hover:underline hover:underline-offset-2",
+          wrap ? "max-w-full" : "max-w-40",
+        );
         return linkable ? (
           <Link
             key={path}
             href={`/library?tag=${encodeURIComponent(path)}`}
             title={path}
-            className={cn(
-              "truncate text-xs text-muted-foreground transition-colors hover:text-foreground hover:underline hover:underline-offset-2",
-              wrap ? "max-w-full" : "max-w-40",
-            )}
+            className={className2}
           >
             {label}
           </Link>
         ) : (
-          <span
-            key={path}
-            title={path}
-            className={cn(
-              "truncate text-xs text-muted-foreground",
-              wrap ? "max-w-full" : "max-w-40",
-            )}
-          >
+          <span key={path} title={path} className={className2}>
             {label}
           </span>
         );
       })}
       {rest > 0 && (
-        <span className="shrink-0 text-xs text-muted-foreground/70" title={topics.join(", ")}>
+        <span className="shrink-0 text-xs leading-5 text-muted-foreground/70" title={topics.join(", ")}>
           +{rest}
         </span>
       )}
@@ -185,7 +176,7 @@ function TopicTags({
   );
 }
 
-/** 桌面列表的星标快捷开关：默认淡出，悬停整行或已星标时出现；移动端整卡是 <a>，不能用按钮 */
+/** 星标快捷开关：悬停整行或已星标时出现；移动端整卡是 <a>，不能用按钮。 */
 function StarToggle({
   paper,
   alwaysVisible = false,
@@ -207,8 +198,9 @@ function StarToggle({
         body: JSON.stringify({ starred: !paper.state.starred }),
       });
       router.refresh();
-    } catch {
-      // 保持当前状态；失败时刷新会回到服务端值
+    } catch (caught) {
+      // 失败必须让用户知道：静默失败会让人以为星标已经加上
+      toast.add({ title: errorText(caught, t), type: "error" });
     } finally {
       setBusy(false);
     }
@@ -232,7 +224,7 @@ function StarToggle({
           ? "text-amber-500 hover:bg-amber-500/10"
           : alwaysVisible
             ? "text-muted-foreground/40 hover:bg-accent hover:text-amber-500"
-            : "text-muted-foreground/30 opacity-0 hover:bg-accent hover:text-amber-500 focus-visible:opacity-100 group-hover/row:opacity-100",
+            : "text-muted-foreground/30 opacity-0 hover:bg-accent hover:text-amber-500 focus-visible:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100",
       )}
     >
       <Star className={cn("size-3.5", paper.state.starred && "fill-amber-400")} />
@@ -240,14 +232,12 @@ function StarToggle({
   );
 }
 
-/** 桌面表格里的状态可直接改（书架场景最高频的操作）；移动端整卡是 <a>，
- *  交互控件不能嵌进去，仍用只读 StatusLabel。 */
+/** 状态可直接改（书架场景最高频的操作）；失败回滚并 toast。 */
 function StatusSelect({
   paper,
   align = "start",
 }: {
   paper: PaperSummary;
-  /** 桌面状态列在表格最右，弹层向右会跑出卡片；左对齐到触发器的右缘更稳 */
   align?: "start" | "end";
 }) {
   const t = useTranslations("library");
@@ -269,8 +259,9 @@ function StatusSelect({
         body: JSON.stringify({ status: next }),
       });
       router.refresh();
-    } catch {
+    } catch (caught) {
       setStatus(previous);
+      toast.add({ title: errorText(caught, t), type: "error" });
     } finally {
       setBusy(false);
     }
@@ -294,23 +285,24 @@ function StatusSelect({
         aria-label={`${t("status")}: ${paper.title}`}
         title={t("status")}
         className={cn(
-          "relative -ml-1 h-7 w-fit gap-0 rounded-md border-0 bg-transparent py-0 pl-4 pr-0.5 text-xs shadow-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50 data-[size=default]:h-7 dark:bg-transparent dark:hover:bg-accent [&_svg]:!size-3",
+          // h-5：状态文字与标题行同心（原 h-7 的文字中心低 4px，整行看起来参差）；
+          // 点击热区用 after 上下各扩 4px，不占布局高度。
+          "relative -ml-1 h-5 w-fit gap-0 rounded-md border-0 bg-transparent py-0 pl-6 pr-0.5 text-xs leading-5 shadow-none after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50 data-[size=default]:h-5 dark:bg-transparent dark:hover:bg-accent [&_svg]:!size-3",
           status === "unread"
             ? "text-muted-foreground hover:text-foreground"
             : "text-foreground/80 hover:text-foreground",
         )}
       >
-        <span
-          aria-hidden
-          className={cn(
-            "pointer-events-none absolute left-1.5 size-1.5 rounded-full",
-            statusDot[status] ?? "bg-muted-foreground/40",
-          )}
+        {/* 状态点 + 进度弧（16px 占位固定：能画出比例才画环，文字仍然左对齐） */}
+        <StatusGlyph
+          status={status}
+          page={paper.state.progressPage}
+          total={paper.counts.pageCount}
+          className="pointer-events-none absolute left-0.5"
         />
         <SelectValue />
       </SelectTrigger>
-      {/* 行内状态触发器就在表格最右缘：让弹层在触发器下方展开并靠右对齐，
-          不要用「选中项盖住触发器」的原生式对齐，否则 768px 下会顶到视口边 */}
+      {/* 行内状态触发器就在表格最右缘：让弹层在触发器下方展开并靠右对齐 */}
       <SelectContent align={align} alignItemWithTrigger={false} className="min-w-36">
         {items.map((item) => (
           <SelectItem key={item.value} value={item.value} label={item.label}>
@@ -322,118 +314,82 @@ function StatusSelect({
   );
 }
 
-/** 发表列：会议/期刊名 + 等级。原来把 CCF / 中科院拆成两列，页面上大半是
- *  空折线，右半边像没填完的表；合并成一列后，等级只作为论文的注脚出现。 */
+/** 发表列：会议/期刊名 + 等级徽章（等级只作为论文的注脚出现）。 */
 export function VenueCell({ paper, compact = false }: { paper: PaperSummary; compact?: boolean }) {
   const t = useTranslations("library");
-  // 列表统一 `缩写 'YY`；没有 venue 的预印本退回「预印本 '26」，不再打印长全名
   const venue =
     venueShort(paper.venue, paper.year) ??
     `${t(`kind_${paper.kind}`)} '${String(paper.year).slice(-2)}`;
   const venueTitle = paper.venue?.fullName;
-  const ccf = ccfLevel(paper);
-  const cas = casLevel(paper);
-  const meta = [
-    ccf ? `${t("ccf")} ${ccf}` : null,
-    cas ? `${t("cas")} ${cas}` : null,
-  ].filter(Boolean) as string[];
-
-  // A 级 / 1 区用暖色标出：几十行里通常只有几篇顶会，等级就是列表里
-  // 最有信息量的差异；B/C 保持灰阶，避免满屏彩色徽章。
-  const metaItems = (inline: boolean) =>
-    meta.map((item, index) => {
-      const highlighted =
-        (item === `${t("ccf")} A` || item === `${t("cas")} 1`) && "font-medium text-brand";
-      // 桌面是上下两行（第一项不点分隔号）；手机是同一行，venue 与第一项之间也要点
-      const separated = inline ? true : index > 0;
-      return (
-        <span
-          key={item}
-          className={cn(
-            separated &&
-              "before:mx-1 before:text-muted-foreground/40 before:content-['·']",
-            highlighted,
-          )}
-        >
-          {item}
-        </span>
-      );
-    });
+  const badges = <GradeBadges paper={paper} />;
 
   if (compact) {
     return (
-      <div className="min-w-0 text-xs leading-relaxed text-muted-foreground">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <span
           className="inline-block max-w-full truncate align-bottom text-foreground/75"
           title={venueTitle ?? venue}
         >
           {venue}
         </span>
-        {metaItems(true)}
+        {badges}
       </div>
     );
   }
 
   return (
+    // 每行 20px 行盒：venue 折到第二行时仍与左列的作者行、状态列的进度行同基线
     <div className="min-w-0">
-      <div className="line-clamp-2 text-xs leading-relaxed text-foreground/75" title={venueTitle ?? venue}>
+      <div className="line-clamp-2 text-xs leading-5 text-foreground/75" title={venueTitle ?? venue}>
         {venue}
       </div>
-      {meta.length > 0 && (
-        <div className="mt-0.5 text-xs text-muted-foreground">{metaItems(false)}</div>
+      {badges && <div className="flex h-5 items-center">{badges}</div>}
+    </div>
+  );
+}
+
+/** 附件列：PDF / 网页快照 / 批注——「能不能读、有没有笔记」。
+ *  阅读进度不在这里：它和状态合成一个单元放在「阅读」列（见 reading-progress.tsx）。 */
+export function Attachments({ paper }: { paper: PaperSummary }) {
+  const t = useTranslations("library");
+  const { pdfFiles, webSnapshots, annotations } = paper.counts;
+  if (pdfFiles === 0 && webSnapshots === 0 && annotations === 0) {
+    return <span className="flex h-5 w-fit items-center text-xs text-muted-foreground/40">—</span>;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-x-2.5 text-xs tabular-nums text-muted-foreground">
+      {pdfFiles > 0 && (
+        <span className="inline-flex h-5 items-center gap-1" title={t("files")}>
+          <FileText className="size-3.5" /> {pdfFiles}
+        </span>
+      )}
+      {webSnapshots > 0 && (
+        <span className="inline-flex h-5 items-center gap-1" title={t("webSnapshots")}>
+          <Globe className="size-3.5" /> {webSnapshots}
+        </span>
+      )}
+      {annotations > 0 && (
+        <span className="inline-flex h-5 items-center gap-1" title={t("annotations")}>
+          <MessageSquareText className="size-3.5" /> {annotations}
+        </span>
       )}
     </div>
   );
 }
 
-function FileCount({
-  pdfs,
-  snapshots = 0,
-  annotations,
-}: {
-  pdfs: number;
-  /** kind=web 的 HTML 快照数；论文条目为 0，不占位 */
-  snapshots?: number;
-  annotations: number;
-}) {
-  const t = useTranslations("library");
-  // 没有 PDF / 快照 / 批注时留白：整列 0 只会把「没有」重复 14 次，反而看不出谁有
-  if (pdfs === 0 && snapshots === 0 && annotations === 0) return null;
-  return (
-    <span className="inline-flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
-      {annotations > 0 && (
-        <span className="inline-flex items-center gap-0.5" title={`${t("annotations")} ${annotations}`}>
-          <MessageSquareText className="size-3.5" /> {annotations}
-        </span>
-      )}
-      {snapshots > 0 && (
-        <span className="inline-flex items-center gap-0.5" title={`${t("webSnapshots")} ${snapshots}`}>
-          <Globe className="size-3.5" /> {snapshots}
-        </span>
-      )}
-      {pdfs > 0 && (
-        <span className="inline-flex items-center gap-0.5" title={`${t("files")} ${pdfs}`}>
-          <FileText className="size-3.5" /> {pdfs}
-        </span>
-      )}
-    </span>
-  );
-}
-
-/** 列表里的评分：静态五颗星，个人库里大多数论文没打分，留一条安静的短横。
- *  不在行内做可点评分——点击目标太小、又会和整行跳转抢事件。 */
+/** 列表里的评分：静态五颗星。没人评分时整列收起（见 PaperTable）。 */
 function RatingCell({ rating }: { rating: number | null }) {
   const t = useTranslations("library");
   if (!rating) {
     return (
-      <span className="text-xs text-muted-foreground/40" title={t("noRating")}>
+      <span className="flex h-5 w-fit items-center text-xs text-muted-foreground/40" title={t("noRating")}>
         —
       </span>
     );
   }
   return (
     <span
-      className="inline-flex items-center gap-0.5"
+      className="inline-flex h-5 items-center gap-0.5"
       role="img"
       aria-label={`${t("rating")} ${rating}/5`}
       title={`${t("rating")} ${rating}/5`}
@@ -443,9 +399,7 @@ function RatingCell({ rating }: { rating: number | null }) {
           key={value}
           className={cn(
             "size-3",
-            value <= rating
-              ? "fill-amber-400 text-amber-500"
-              : "text-muted-foreground/20",
+            value <= rating ? "fill-amber-400 text-amber-500" : "text-muted-foreground/20",
           )}
         />
       ))}
@@ -453,14 +407,22 @@ function RatingCell({ rating }: { rating: number | null }) {
   );
 }
 
-export function PaperTable({ items, filtered = false }: { items: PaperSummary[]; filtered?: boolean }) {
+export function PaperTable({
+  items,
+  filtered = false,
+  layout = "table",
+}: {
+  items: PaperSummary[];
+  filtered?: boolean;
+  /** 桌面端布局：表格（默认）或卡片；窄屏始终是卡片 */
+  layout?: "table" | "cards";
+}) {
   const router = useRouter();
   const t = useTranslations("library");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [tag, setTag] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // 归类弹窗的目标：批量条传当前选中的论文，行内入口传单篇。
   const [organizePapers, setOrganizePapers] = useState<PaperSummary[] | null>(null);
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -469,15 +431,11 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
     `/library/papers/${paperId}?from=${encodeURIComponent(returnTo)}`;
   const { collections, projects, tags } = useLibraryOrganize();
   const tagPaths = useMemo(() => flattenTagPaths(tags), [tags]);
-  const collectionSubtrees = useMemo(
-    () => buildCollectionSubtrees(collections),
-    [collections],
-  );
+  const collectionSubtrees = useMemo(() => buildCollectionSubtrees(collections), [collections]);
   const collectionNames = useMemo(
     () => new Map(flattenCollections(collections).map((option) => [option.id, option.name])),
     [collections],
   );
-  // 每行的集合/项目归属一次算好，避免 50 行各自重复遍历集合树。
   const memberships = useMemo(
     () =>
       new Map(
@@ -493,7 +451,6 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
     selected.size > 0 &&
     items.filter((item) => selected.has(item.id)).every((item) => item.state.starred);
 
-  // 批量移除标签只列出选中论文实际带的路径，避免让用户从全库标签里挑。
   const selectedTagCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const paper of items) {
@@ -503,13 +460,11 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
     return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [items, selected]);
 
-
   const selectedIds = useMemo(() => [...selected], [selected]);
-  // 没人评分时整列收起：14 行「—」不提供任何信息，还会吃掉标题宽度。
-  // 给任意一篇打分后列自动出现（与原先文件列的按需显隐一致）。
+  // 没人评分时整列收起：整列「—」不提供任何信息，还会吃掉标题宽度
   const showRating = items.some((paper) => paper.state.rating);
 
-  // 筛选/翻页/刷新后列表变了：清掉跨列表的选中项（否则「已选 N」里混着看不见的论文）
+  // 筛选/翻页/刷新后列表变了：清掉跨列表的选中项
   useEffect(() => {
     setSelected(new Set());
   }, [items]);
@@ -536,7 +491,7 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
       setTag("");
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof LibraryApiError ? caught.message : t("bulkFailed"));
+      setError(errorText(caught, t));
     } finally {
       setBusy(false);
     }
@@ -544,39 +499,45 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
 
   if (items.length === 0) {
     return (
-      <div className="flex min-h-72 flex-col items-center justify-center px-6 py-16 text-center">
-        <FileText className="mb-4 size-6 text-muted-foreground/40" />
-        <h2 className="text-base font-medium">{filtered ? t("noResults") : t("emptyTitle")}</h2>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          {filtered ? t("noResultsHint") : t("emptyBody")}
-        </p>
-        {filtered ? (
-          <Link
-            href="/library"
-            data-slot="button"
-            className={buttonVariants({ variant: "outline", size: "sm", className: "mt-5" })}
-          >
-            <X data-icon="inline-start" /> {t("clearFilters")}
-          </Link>
-        ) : (
-          <Link
-            href="/library/import"
-            data-slot="button"
-            className={buttonVariants({ size: "sm", className: "mt-5" })}
-          >
-            <Upload data-icon="inline-start" /> {t("import")}
-          </Link>
-        )}
-      </div>
+      <LibraryEmpty
+        icon={<FileText />}
+        title={filtered ? t("noResults") : t("emptyTitle")}
+        description={filtered ? t("noResultsHint") : t("emptyBody")}
+        action={
+          filtered ? (
+            <Link
+              href="/library"
+              data-slot="button"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              <X data-icon="inline-start" /> {t("clearFilters")}
+            </Link>
+          ) : (
+            <Link
+              href="/library/import"
+              data-slot="button"
+              className={buttonVariants({ size: "sm" })}
+            >
+              <Upload data-icon="inline-start" /> {t("import")}
+            </Link>
+          )
+        }
+        className="border-0"
+      />
     );
   }
 
+  const bulkButton = cn(
+    buttonVariants({ variant: "outline", size: "sm" }),
+    "font-normal text-muted-foreground",
+  );
+
   return (
     <div>
-      {/* 批量操作条：粘在顶栏下方。放在列表**上方**——若放在表格末尾，用户选中
-          第一行后要滚到 1700px 之外才能操作（个人库几十篇时尤其别扭）。 */}
+      {/* 批量操作条：粘在顶栏下方。放在列表上方——若放在表格末尾，用户选中第一行后
+          要滚到 1700px 之外才能操作。 */}
       {selected.size > 0 && (
-        <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 border-b bg-brand/[0.045] px-3 py-2 shadow-sm backdrop-blur sm:px-4 dark:bg-brand/[0.08]">
+        <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 border-b bg-muted/85 px-3 py-2 backdrop-blur sm:px-4">
           <span className="inline-flex items-center gap-2 text-xs font-medium tabular-nums">
             {t("selected", { count: selected.size })}
             <button
@@ -590,10 +551,7 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
           </span>
           <span aria-hidden className="hidden h-4 w-px bg-border sm:block" />
           <Select
-            items={READING_STATUSES.map((item) => ({
-              value: item,
-              label: t(`status_${item}`),
-            }))}
+            items={READING_STATUSES.map((item) => ({ value: item, label: t(`status_${item}`) }))}
             value={null}
             onValueChange={(next) => {
               if (next) void bulk({ state: { status: next } });
@@ -614,10 +572,7 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
             </SelectContent>
           </Select>
           <Select
-            items={OWNERSHIP_FILTERS.map((value) => ({
-              value,
-              label: t(`ownership_${value}`),
-            }))}
+            items={OWNERSHIP_FILTERS.map((value) => ({ value, label: t(`ownership_${value}`) }))}
             value={null}
             onValueChange={(next) => {
               if (next) void bulk({ state: { ownership: next } });
@@ -639,21 +594,21 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
           </Select>
           <button
             type="button"
+            data-slot="button"
             disabled={busy}
             aria-pressed={allStarred}
             onClick={() => void bulk({ state: { starred: !allStarred } })}
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-xs transition-colors hover:bg-accent disabled:opacity-50"
+            className={bulkButton}
           >
             <Star className={cn("size-3.5", allStarred && "fill-amber-400 text-amber-500")} />
             {t("starred")}
           </button>
           <button
             type="button"
+            data-slot="button"
             disabled={busy}
-            onClick={() =>
-              setOrganizePapers(items.filter((paper) => selected.has(paper.id)))
-            }
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-xs transition-colors hover:bg-accent disabled:opacity-50"
+            onClick={() => setOrganizePapers(items.filter((paper) => selected.has(paper.id)))}
+            className={bulkButton}
           >
             <FolderCog className="size-3.5" /> {t("organize")}
           </button>
@@ -668,13 +623,15 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
               onChange={(event) => setTag(event.target.value)}
               placeholder={t("bulkTagPlaceholder")}
               list="library-tag-options"
+              aria-label={t("bulkTagPlaceholder")}
               className="h-7 w-32 rounded-md border border-border bg-background px-2 text-xs outline-none transition-colors placeholder:text-muted-foreground/60 focus-visible:ring-2 focus-visible:ring-ring/40 sm:w-40"
             />
             <button
               type="button"
+              data-slot="button"
               disabled={!tag.trim() || busy}
               onClick={() => void bulk({ addTags: [tag.trim()] })}
-              className="h-7 rounded-md border border-border px-2 text-xs transition-colors hover:bg-accent disabled:opacity-40"
+              className={bulkButton}
             >
               {t("bulkAddTag")}
             </button>
@@ -684,8 +641,9 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
               render={
                 <button
                   type="button"
+                  data-slot="button"
                   disabled={busy || selectedTagCounts.length === 0}
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-xs transition-colors hover:bg-accent disabled:opacity-40"
+                  className={bulkButton}
                 />
               }
             >
@@ -710,13 +668,17 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
             </PopoverContent>
           </Popover>
           {busy && <span className="text-xs text-muted-foreground">…</span>}
-          {error && <span className="basis-full text-xs text-destructive">{error}</span>}
+          {error && (
+            <span role="alert" className="basis-full text-xs text-destructive">
+              {error}
+            </span>
+          )}
         </div>
       )}
 
       {/* ---- 桌面：表格 ---- */}
-      <div className="hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[640px] border-collapse text-sm">
+      <div className={cn("overflow-x-auto", layout === "cards" ? "hidden" : "hidden md:block")}>
+        <table className="w-full min-w-[640px] table-fixed border-collapse text-sm">
           <thead className="border-b text-left text-xs text-muted-foreground">
             <tr>
               <th className="px-4 py-2.5 font-medium whitespace-nowrap">
@@ -735,16 +697,23 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
               <th className="w-[150px] px-3 py-2.5 font-medium whitespace-nowrap">
                 {t("venueColumn")}
               </th>
-              {/* 收录 / 评分是次要信息：md 宽度先让给标题与发表，lg 起再出现 */}
-              <th className="hidden w-[96px] px-3 py-2.5 font-medium whitespace-nowrap lg:table-cell">
-                {t("addedColumn")}
+              <th className="w-[88px] px-3 py-2.5 font-medium whitespace-nowrap">{t("files")}</th>
+              {/* 112px：状态环 16px + 「已略读」36px + 下拉箭头 12px ≈ 70px；进度行
+                  「12/30 页」在 12px tabular-nums 下 ≈ 52px（左对齐状态文字，pl-5）。 */}
+              <th className="w-[112px] px-2 py-2.5 font-medium whitespace-nowrap">
+                {t("readingColumn")}
               </th>
-              <th className="w-[78px] px-2 py-2.5 font-medium whitespace-nowrap">{t("status")}</th>
               {showRating && (
                 <th className="hidden w-[84px] px-2 py-2.5 font-medium whitespace-nowrap lg:table-cell">
                   {t("rating")}
                 </th>
               )}
+              {/* 108px：`2026-12-05` 在 12px tabular-nums 下实测 77.8px，加两侧 px-3（24px）
+                  需要 ≥102px；92px 时日期会越过单元格右内边距 9.8px、被卡片右缘裁掉
+                  （2026-12-06 用户报「最右边一栏添加显示不全」）。 */}
+              <th className="hidden w-[108px] px-3 py-2.5 font-medium whitespace-nowrap xl:table-cell">
+                {t("addedColumn")}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -760,8 +729,8 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
                   router.push(detailHref(paper.id));
                 }}
                 className={cn(
-                  "group/row cursor-pointer border-b border-border/70 align-top transition-colors last:border-b-0 hover:bg-brand/[0.035] dark:hover:bg-brand/[0.06]",
-                  selected.has(paper.id) && "bg-brand/[0.06] dark:bg-brand/[0.09]",
+                  "group/row cursor-pointer border-b border-border/70 align-top transition-colors last:border-b-0 hover:bg-accent/50",
+                  selected.has(paper.id) && "bg-accent/60",
                 )}
               >
                 <td className="px-4 py-3">
@@ -777,50 +746,81 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
                         <Link
                           href={detailHref(paper.id)}
                           title={paper.title}
-                          className="line-clamp-2 min-w-0 flex-1 text-sm font-medium leading-[1.45] tracking-[-0.005em] transition-colors hover:text-foreground hover:underline hover:underline-offset-2"
+                          className="line-clamp-2 min-w-0 flex-1 text-sm font-medium leading-5 transition-colors hover:text-foreground hover:underline hover:underline-offset-2"
                         >
                           {paper.title}
                         </Link>
-                        <StarToggle paper={paper} className="mt-px" />
+                        {/* 行内操作：悬停才出现，不占常态视觉重量 */}
+                        <span className="flex shrink-0 items-center">
+                          <StarToggle paper={paper} className="-my-px" />
+                          <button
+                            type="button"
+                            aria-label={t("organize")}
+                            title={t("organize")}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setOrganizePapers([paper]);
+                            }}
+                            className="-my-px rounded-md p-1 text-muted-foreground/30 opacity-0 transition-all hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/40 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100"
+                          >
+                            <FolderCog className="size-3.5" />
+                          </button>
+                        </span>
                       </div>
                       <PaperMeta paper={paper} />
-                      <PaperMembershipLine
-                        memberships={memberships.get(paper.id) ?? []}
-                        onOrganize={() => setOrganizePapers([paper])}
-                      />
+                      <PaperMembershipLine memberships={memberships.get(paper.id) ?? []} />
                     </div>
                   </div>
                 </td>
                 <td className="px-3 py-3">
                   <VenueCell paper={paper} />
                 </td>
-                <td className="hidden px-3 py-3 lg:table-cell">
-                  <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-                    {compactDate(paper.createdAt)}
-                  </span>
+                <td className="px-3 py-3">
+                  <Attachments paper={paper} />
                 </td>
                 <td className="px-2 py-3">
-                  <StatusSelect paper={paper} align="end" />
+                  {/* 状态 + 进度合成一格：状态可改，进度在它下面一行（pl-4 与状态文字左对齐） */}
+                  <div className="flex flex-col items-start">
+                    <StatusSelect paper={paper} align="end" />
+                    <ProgressLabel
+                      page={paper.state.progressPage}
+                      total={paper.counts.pageCount}
+                      className="pl-5"
+                    />
+                  </div>
                 </td>
                 {showRating && (
                   <td className="hidden px-2 py-3 lg:table-cell">
                     <RatingCell rating={paper.state.rating} />
                   </td>
                 )}
+                <td className="hidden px-3 py-3 xl:table-cell">
+                  <span className="flex h-5 w-fit items-center whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+                    {compactDate(paper.createdAt)}
+                  </span>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
 
-      {/* ---- 移动端：卡片列表（860px 宽表格在手机上只能横向拖，信息也看不全） ---- */}
-      <ul className="divide-y md:hidden">
+      {/* ---- 卡片：窄屏始终用；桌面在「卡片」布局下也用 ---- */}
+      <ul
+        className={cn(
+          "divide-y",
+          layout === "cards"
+            ? "md:grid md:grid-cols-2 md:divide-y-0 xl:grid-cols-3"
+            : "md:hidden",
+        )}
+      >
         {items.map((paper) => (
           <li
             key={paper.id}
             className={cn(
-              "flex gap-3 p-4 transition-colors active:bg-brand/[0.04]",
-              selected.has(paper.id) && "bg-brand/[0.055]",
+              "flex gap-3 bg-card p-4 transition-colors active:bg-accent/50",
+              layout === "cards" && "md:border-b md:border-border/70",
+              selected.has(paper.id) && "bg-accent/60",
             )}
           >
             <RowCheckbox
@@ -830,41 +830,20 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
               className="-ml-1 mt-1 shrink-0 self-start"
             />
             <div className="min-w-0 flex-1">
-              {/* 只有标题区是链接；状态/星标/标签放在链接外，手机上也能直接操作
-                  （把交互控件放进 <a> 是非法嵌套，点了会同时触发导航） */}
+              {/* 只有标题是链接；状态/星标/标签放在链接外，手机上也能直接操作 */}
               <Link href={detailHref(paper.id)} className="block">
-                <span className="block text-sm font-medium leading-[1.45] tracking-[-0.005em]">
-                  {paper.title}
-                </span>
-                {authorLine(paper.authors, 2) !== "—" && (
-                  <span className="mt-1 block truncate text-xs text-muted-foreground">
-                    {authorLine(paper.authors, 2)}
-                  </span>
-                )}
-                <span className="mt-1.5 block">
-                  <VenueCell paper={paper} compact />
-                </span>
+                <span className="block text-sm font-medium leading-[1.45]">{paper.title}</span>
               </Link>
+              <div className="mt-1.5">
+                <VenueCell paper={paper} compact />
+              </div>
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <OwnershipBadge ownership={paper.state.ownership} />
                 <StatusSelect paper={paper} />
-                {paper.state.rating && <RatingCell rating={paper.state.rating} />}
-                {paper.counts.pdfFiles > 0 && (
-                  <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
-                    <FileText className="size-3.5" /> {paper.counts.pdfFiles}
-                  </span>
-                )}
-                {paper.counts.webSnapshots > 0 && (
-                  <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
-                    <Globe className="size-3.5" /> {paper.counts.webSnapshots}
-                  </span>
-                )}
-                {paper.counts.annotations > 0 && (
-                  <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
-                    <MessageSquareText className="size-3.5" /> {paper.counts.annotations}
-                  </span>
-                )}
-                {paper.staged && <StagedMark />}
+                <ProgressLabel
+                  page={paper.state.progressPage}
+                  total={paper.counts.pageCount}
+                />
+                <Attachments paper={paper} />
                 <span className="text-xs tabular-nums text-muted-foreground/60">
                   {compactDate(paper.createdAt)}
                 </span>
@@ -872,7 +851,7 @@ export function PaperTable({ items, filtered = false }: { items: PaperSummary[];
                   <StarToggle paper={paper} alwaysVisible className="ml-auto" />
                 )}
               </div>
-              <TopicTags tags={paper.tags} limit={2} linkable wrap className="mt-1.5" />
+              <PaperMeta paper={paper} stacked showStaged />
               <PaperMembershipLine
                 memberships={memberships.get(paper.id) ?? []}
                 onOrganize={() => setOrganizePapers([paper])}

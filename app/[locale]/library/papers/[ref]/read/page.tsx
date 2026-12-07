@@ -1,8 +1,12 @@
 import { getTranslations } from "next-intl/server";
-import { BookOpen, Globe } from "lucide-react";
+import { BookOpen, CloudOff, FileQuestion, Globe } from "lucide-react";
 
 import { PdfReader } from "@/components/library/pdf-reader";
+import { LibraryEmpty, LibraryError } from "@/components/library/primitives";
+import { RetryButton } from "@/components/library/retry-button";
 import { WebSnapshotReader } from "@/components/library/web-snapshot-reader";
+import { buttonVariants } from "@/components/ui/button";
+import { errorDetail, errorStatus, errorText } from "@/lib/library/errors";
 import { Link } from "@/lib/i18n/navigation";
 import {
   PaperdbError,
@@ -14,54 +18,121 @@ import type { PaperDetail, PdfFile, WebSnapshot } from "@/lib/library/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function ReadPage({ params }: { params: Promise<{ ref: string }> }) {
+/**
+ * 附件列表：404（条目或文件已被删除）按「没有附件」的中性空态处理，
+ * 其它失败必须如实上抛——`catch(() => [])` 会把「后端坏了」伪装成「这篇没有 PDF」。
+ */
+async function loadList<T>(
+  load: () => Promise<T[]>,
+): Promise<{ items: T[]; error: unknown }> {
+  try {
+    return { items: await load(), error: null };
+  } catch (caught) {
+    if (errorStatus(caught) === 404) return { items: [], error: null };
+    return { items: [], error: caught };
+  }
+}
+
+function BackLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link
+      href={href}
+      data-slot="button"
+      className={buttonVariants({ variant: "outline", size: "sm" })}
+    >
+      {label}
+    </Link>
+  );
+}
+
+export default async function ReadPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ ref: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { ref } = await params;
+  const query = await searchParams;
   const t = await getTranslations("library");
+
   let paper: PaperDetail;
   try {
     paper = await getPaper(ref);
   } catch (caught) {
+    // 404 不是「错误」，是内容不在了：中性空态；其余失败才是中性错误态 + 后端原文。
+    if (caught instanceof PaperdbError && caught.status === 404) {
+      return (
+        <LibraryEmpty
+          icon={<FileQuestion />}
+          title={t("paperNotFound")}
+          description={t("paperNotFoundHint")}
+          action={<BackLink href="/library" label={t("backToLibrary")} />}
+        />
+      );
+    }
     return (
-      <div className="rounded-xl border p-6 text-sm">
-        <p className="font-medium">{t("paperNotFound")}</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {caught instanceof PaperdbError ? caught.message : t("backendError")}
-        </p>
-        <Link href="/library" className="mt-4 inline-block text-xs underline">{t("backToLibrary")}</Link>
-      </div>
+      <LibraryError
+        icon={<CloudOff />}
+        title={t("paperLoadFailed")}
+        description={errorText(caught, t)}
+        detail={errorDetail(caught)}
+        action={<RetryButton />}
+      />
     );
   }
 
   // 两种附件都是「读」的来源；各自失败不拖垮另一个（网页条目通常没有 PDF）
   const [files, snapshots] = await Promise.all([
-    getPaperFiles(paper.id).catch(() => [] as PdfFile[]),
-    getPaperSnapshots(paper.id).catch(() => [] as WebSnapshot[]),
+    loadList<PdfFile>(() => getPaperFiles(paper.id)),
+    loadList<WebSnapshot>(() => getPaperSnapshots(paper.id)),
   ]);
 
+  // `?from=` 沿用列表 → 详情的那条链：返回论文时把它带回去，详情页的返回才落回原列表。
+  // 只接受站内 /library 路径，避免把 from 当成开放重定向。
+  const rawFrom = Array.isArray(query.from) ? query.from[0] : query.from;
+  const from = rawFrom && rawFrom.startsWith("/library") && !rawFrom.startsWith("//") ? rawFrom : null;
+  const backHref = from
+    ? `/library/papers/${paper.id}?from=${encodeURIComponent(from)}`
+    : `/library/papers/${paper.id}`;
+
   // PDF 优先：同一条目既传了 PDF 又有网页快照时，仍走 PDF 阅读器
-  const file = files.find((item) => item.isPrimary) ?? files[0];
-  if (file) return <PdfReader paper={paper} file={file} />;
-  if (snapshots.length > 0) return <WebSnapshotReader paper={paper} snapshots={snapshots} />;
+  const file = files.items.find((item) => item.isPrimary) ?? files.items[0];
+  if (file) return <PdfReader paper={paper} file={file} backHref={backHref} />;
+  if (snapshots.items.length > 0) {
+    return <WebSnapshotReader paper={paper} snapshots={snapshots.items} backHref={backHref} />;
+  }
+
+  // 两个列表都没拿到东西：先区分「后端失败」与「确实没有附件」
+  const failure = files.error ?? snapshots.error;
+  if (failure) {
+    return (
+      <LibraryError
+        icon={<CloudOff />}
+        title={t("readerAttachmentsFailed")}
+        description={errorText(failure, t)}
+        detail={errorDetail(failure)}
+        action={<RetryButton />}
+      />
+    );
+  }
+
   if (paper.kind === "web") {
     return (
-      <div className="rounded-xl border border-dashed p-10 text-center">
-        <Globe className="mx-auto mb-3 size-8 text-muted-foreground/40" />
-        <p className="text-sm font-medium">{t("webNoSnapshot")}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{t("webSaveHint")}</p>
-        <Link href={`/library/papers/${paper.id}`} className="mt-4 inline-block text-xs underline">
-          {t("backToPaper")}
-        </Link>
-      </div>
+      <LibraryEmpty
+        icon={<Globe />}
+        title={t("webNoSnapshot")}
+        description={t("webSaveHint")}
+        action={<BackLink href={backHref} label={t("backToPaper")} />}
+      />
     );
   }
   return (
-    <div className="rounded-xl border border-dashed p-10 text-center">
-      <BookOpen className="mx-auto mb-3 size-8 text-muted-foreground/40" />
-      <p className="text-sm font-medium">{t("noFiles")}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{t("readerUploadHint")}</p>
-      <Link href={`/library/papers/${paper.id}`} className="mt-4 inline-block text-xs underline">
-        {t("backToPaper")}
-      </Link>
-    </div>
+    <LibraryEmpty
+      icon={<BookOpen />}
+      title={t("noFiles")}
+      description={t("readerUploadHint")}
+      action={<BackLink href={backHref} label={t("backToPaper")} />}
+    />
   );
 }

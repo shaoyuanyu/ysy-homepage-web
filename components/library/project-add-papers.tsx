@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Loader2, Plus, Search } from "lucide-react";
+import { FileText, Loader2, Plus, Search } from "lucide-react";
 
 import { CheckBoxVisual } from "@/components/library/tree-checkbox";
+import { LibraryEmpty } from "@/components/library/primitives";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,7 +18,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
-import { LibraryApiError, libraryApi } from "@/lib/library/client";
+import { libraryApi } from "@/lib/library/client";
+import { errorText } from "@/lib/library/errors";
 import type { PaperSummary } from "@/lib/library/types";
 import { cn } from "@/lib/utils";
 
@@ -58,11 +60,7 @@ function PaperPickerButton({
           if (!cancelled) setPapers(page.items);
         })
         .catch((caught: unknown) => {
-          if (!cancelled) {
-            setError(
-              caught instanceof LibraryApiError ? caught.message : t("actionFailed"),
-            );
-          }
+          if (!cancelled) setError(errorText(caught, t));
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -111,7 +109,7 @@ function PaperPickerButton({
       setOpen(false);
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof LibraryApiError ? caught.message : t("actionFailed"));
+      setError(errorText(caught, t));
     } finally {
       setSaving(false);
     }
@@ -151,9 +149,11 @@ function PaperPickerButton({
                 <Loader2 className="size-3.5 animate-spin" /> {t("loading")}
               </p>
             ) : papers.length === 0 ? (
-              <p className="py-8 text-center text-xs text-muted-foreground">
-                {t("addPapersEmpty")}
-              </p>
+              <LibraryEmpty
+                icon={<FileText />}
+                title={t("addPapersEmpty")}
+                className="border-0 py-6"
+              />
             ) : (
               papers.map((paper) => {
                 const checked = picked.has(paper.id);
@@ -174,7 +174,7 @@ function PaperPickerButton({
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="line-clamp-1 font-medium">{paper.title}</span>
-                      <span className="mt-0.5 block text-xs text-muted-foreground">
+                      <span className="mt-0.5 block text-xs tabular-nums text-muted-foreground">
                         {paper.year}
                         {paper.venue?.abbrev ? ` · ${paper.venue.abbrev}` : ""}
                         {paper.citekey ? ` · ${paper.citekey}` : ""}

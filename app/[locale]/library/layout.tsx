@@ -5,6 +5,7 @@ import { LibraryShell } from "@/components/library/library-shell";
 import {
   PaperdbError,
   getCollectionTree,
+  getLibraryStats,
   getMeta,
   getTagTree,
   listProjects,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/library/server";
 import type {
   CollectionNode,
+  LibraryStats,
   Meta,
   Project,
   ResearchWorkspace,
@@ -41,8 +43,10 @@ export default async function LibraryLayout({ children }: { children: ReactNode 
     backendError = error instanceof PaperdbError ? error.message : "paperdb unreachable";
     return null;
   });
-  const [meta, collections, views, projects, tags, workspaces] = await Promise.all([
+  const [meta, stats, collections, views, projects, tags, workspaces] = await Promise.all([
     metaPromise,
+    // 概览条 / 侧栏计数：拿不到时退化为不显示，不影响页面主体
+    safe<LibraryStats | null>(getLibraryStats, null),
     safe<CollectionNode[]>(getCollectionTree, []),
     safe<SavedView[]>(listViews, []),
     safe<Project[]>(listProjects, []),
@@ -58,6 +62,7 @@ export default async function LibraryLayout({ children }: { children: ReactNode 
       workspaces={workspaces}
       tags={tags}
       meta={metaValue}
+      stats={stats}
       backendError={backendError}
     >
       {children}
