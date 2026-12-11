@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { BookOpen, CloudOff, FileQuestion, Globe } from "lucide-react";
 
@@ -30,6 +31,27 @@ async function loadList<T>(
   } catch (caught) {
     if (errorStatus(caught) === 404) return { items: [], error: null };
     return { items: [], error: caught };
+  }
+}
+
+/**
+ * 标签页标题用论文题名（与详情页同一口径），不是站点默认的「首页」。
+ * 没有这层 metadata 时，阅读器会继承 locale layout 的 defaultTitle → tab 显示「首页」。
+ */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string; ref: string }>;
+}): Promise<Metadata> {
+  const { locale, ref } = await params;
+  const t = await getTranslations({ locale, namespace: "library" });
+  try {
+    const paper = await getPaper(ref);
+    return { title: paper.title };
+  } catch (caught) {
+    // 404 才是「论文不存在」；后端故障时退回中性标题，不要误报成文章被删了
+    const notFound = caught instanceof PaperdbError && caught.status === 404;
+    return { title: notFound ? t("paperNotFound") : t("paper") };
   }
 }
 

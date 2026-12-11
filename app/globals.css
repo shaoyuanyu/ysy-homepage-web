@@ -1378,3 +1378,60 @@ section[id^="ccf-field"] {
  *   整条气泡栏都不渲染，「退出多选」移到了批量条最右端），`hidden` 属性不再出现，
  *   这条规则成为死代码，已删。
  *   ⚠ 若将来又把某个动作改回 `hidden` 属性来隐藏，必须把这条规则一起加回来。 */
+
+/* ---------------------------------------------------------------------------
+ * PDF 阅读器文本层（components/library/pdf-reader）
+ *
+ * pdf.js 的 TextLayer 只负责往容器里塞绝对定位的透明 span，字号与容器尺寸全靠这几条
+ * CSS 变量算（--total-scale-factor 由 PageView 按当前缩放写入）。抄自
+ * pdfjs-dist/web/pdf_viewer.css 的 .textLayer 必要规则，去掉编辑器 / 批注层相关的部分。
+ * ⚠ 少了 `--text-scale-factor` / `--font-height` 这两条，文字会全部塌成 0 号字，
+ *    选区与页内搜索高亮就都看不见了。
+ * ------------------------------------------------------------------------- */
+.pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  transform-origin: 0 0;
+  forced-color-adjust: none;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.pdf-text-layer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.pdf-text-layer > :not(.markedContent),
+.pdf-text-layer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdf-text-layer .markedContent {
+  display: contents;
+}
+
+.pdf-text-layer ::selection {
+  background: rgb(0 100 255 / 0.28);
+}
+
+.pdf-text-layer br::selection {
+  background: transparent;
+}

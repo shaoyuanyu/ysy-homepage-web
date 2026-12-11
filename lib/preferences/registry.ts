@@ -22,6 +22,8 @@ export const PREFERENCE_KEYS = {
   PUBLICATIONS_PINNED: "publications:pinned",
   /** 邮件签名：账号 id → Markdown 签名文本（空串/缺失 = 该账号不使用签名） */
   MAIL_SIGNATURES: "mail:signatures",
+  /** 文献库 PDF 阅读器的视图偏好（模式 / 适合 / 缩放 / 双页 / 反色 / 侧栏 / 页签） */
+  LIBRARY_READER: "library:reader",
 } as const;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -87,7 +89,52 @@ const VALIDATORS: Record<string, (v: unknown) => unknown | null> = {
   [PREFERENCE_KEYS.CAS_FILTERS]: sanitizeCasFilters,
   [PREFERENCE_KEYS.PUBLICATIONS_PINNED]: sanitizePublicationsPinned,
   [PREFERENCE_KEYS.MAIL_SIGNATURES]: sanitizeMailSignatures,
+  [PREFERENCE_KEYS.LIBRARY_READER]: sanitizeLibraryReader,
 };
+
+const READER_MODES = ["paged", "continuous"] as const;
+const READER_FITS = ["page", "width"] as const;
+const READER_TABS = ["thumbnails", "toc", "annotations", "search"] as const;
+
+/**
+ * library:reader → { mode?, fit?, zoom?, spread?, invert?, panel?, tab? }
+ * 清洗：枚举字段非法即整条拒绝（避免半截偏好把阅读器带到未知状态）；
+ * zoom 夹到 0.5–2.5（与阅读器 ZOOM_MIN / ZOOM_MAX 同口径）。
+ */
+function sanitizeLibraryReader(v: unknown): unknown | null {
+  if (!isRecord(v)) return null;
+  const out: Record<string, unknown> = {};
+  if (v.mode !== undefined) {
+    if (!READER_MODES.includes(v.mode as (typeof READER_MODES)[number])) return null;
+    out.mode = v.mode;
+  }
+  if (v.fit !== undefined) {
+    if (!READER_FITS.includes(v.fit as (typeof READER_FITS)[number])) return null;
+    out.fit = v.fit;
+  }
+  if (v.zoom !== undefined) {
+    if (typeof v.zoom !== "number" || !Number.isFinite(v.zoom)) return null;
+    out.zoom = Math.min(2.5, Math.max(0.5, v.zoom));
+  }
+  if (v.spread !== undefined) {
+    if (typeof v.spread !== "boolean") return null;
+    out.spread = v.spread;
+  }
+  if (v.invert !== undefined) {
+    // null = 跟随站点主题（阅读器首次进入时按深浅色决定）
+    if (v.invert !== null && typeof v.invert !== "boolean") return null;
+    out.invert = v.invert;
+  }
+  if (v.panel !== undefined) {
+    if (typeof v.panel !== "boolean") return null;
+    out.panel = v.panel;
+  }
+  if (v.tab !== undefined) {
+    if (!READER_TABS.includes(v.tab as (typeof READER_TABS)[number])) return null;
+    out.tab = v.tab;
+  }
+  return out;
+}
 
 /**
  * mail:signatures → { [accountId]: markdown }
