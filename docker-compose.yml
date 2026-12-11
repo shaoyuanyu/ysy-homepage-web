@@ -27,12 +27,15 @@ services:
       - CALDAV_USER=${CALDAV_USER}
       - CALDAV_PASSWORD=${CALDAV_PASSWORD}
       # 站内邮件（webmaild）代理目标：compose 网络内服务名。
-      # ⚠ mail-agent 尚未部署：MAIL_AGENT_URL 保持缺省（127.0.0.1 不可达），前端
-      #   按设计显示「agent 邮件后台不可达」；第二台 VPS 上线后在 .env 补值。
       - WEBMAIL_URL=http://webmail:9710
       # 与后端共享的内部密钥：代理转发时以 x-internal-key 注入（两侧同值，见 .env.example）
       - WEBMAIL_INTERNAL_KEY=${WEBMAIL_INTERNAL_KEY}
       - MAIL_AGENT_INTERNAL_KEY=${MAIL_AGENT_INTERNAL_KEY}
+      # mail-agent（mailagentd）跑在 compass-pc，经 frp stcp 隧道由 mail-agent-visitor
+      # 容器接入：compose 网络内按容器名访问，9711 不出公网。密钥两侧同值（.env）。
+      # ⚠ 依赖同机的 mail-agent-visitor 服务（它又依赖 ./mail-agent-frp/ 下的 frpc 与
+      #   frpc-visitor.toml，VPS 上由 mail-agent-frp/make-visitor-toml.py 生成）。
+      - MAIL_AGENT_URL=http://mail-agent-visitor:9711
       # 文献库后端（paperdb）：服务端到服务端访问，token 只注入 web 容器，
       # 绝不加 NEXT_PUBLIC_ 前缀；paperdb 必须与 web 同在 personal-homepage_web 网络。
       - PAPERDB_URL=${PAPERDB_URL:-http://paperdb-api:9720}
@@ -112,6 +115,34 @@ services:
       - ./radicale:/data
     networks:
       - web
+
+  mail-agent-visitor:
+    # frp 访问端（stcp）：把 compass-pc 上的 mailagentd 暴露成 compose 网络内的 mail-agent-visitor:9711。
+    # 宿主上不发布任何端口——9711 不出公网；站点经 MAIL_AGENT_URL 走容器名访问。
+    # ⚠ ./mail-agent-frp/ 需先放好 frpc（与 frps 同版本）与 frpc-visitor.toml，否则本服务起不来。
+    image: alpine:3.20
+    container_name: mail-agent-visitor
+    restart: unless-stopped
+    command: ["/usr/local/bin/frpc", "-c", "/etc/frp/frpc.toml"]
+    volumes:
+      - ./mail-agent-frp/frpc:/usr/local/bin/frpc:ro
+      - ./mail-agent-frp/frpc-visitor.toml:/etc/frp/frpc.toml:ro
+    networks:
+      - web
+
+  compass-ssh-visitor:
+    # frp 访问端（stcp）：把 compass-pc 的 22 端口暴露成 **VPS 宿主回环** 127.0.0.1:2222，
+    # 供 deploy.sh 触发 compass-pc 上的 mail-agent 部署（密钥受限 + 强制命令）。
+    # 不出公网、不进 compose 网络（network_mode: host 才能绑宿主回环）。
+    # ⚠ ./mail-agent-frp/ 下需先有 frpc 与 frpc-ssh-visitor.toml（make-visitor-toml.py 生成）。
+    image: alpine:3.20
+    container_name: compass-ssh-visitor
+    restart: unless-stopped
+    network_mode: host
+    command: ["/usr/local/bin/frpc", "-c", "/etc/frp/frpc.toml"]
+    volumes:
+      - ./mail-agent-frp/frpc:/usr/local/bin/frpc:ro
+      - ./mail-agent-frp/frpc-ssh-visitor.toml:/etc/frp/frpc.toml:ro
 
 volumes:
   umami-db:

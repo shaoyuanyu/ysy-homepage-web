@@ -6,8 +6,15 @@
 #   bash deploy.sh                            # 只打印当前运行版本（只读）
 #   bash deploy.sh <web版本>                   # 只更新 web（webmail 保持现状）
 #   bash deploy.sh <web版本> <webmail版本>      # web + webmail 一起更新
+#   bash deploy.sh <web版本> <webmail版本> <mail-agent版本>   # 再经隧道触发 compass-pc 上的 mail-agent
 #
 #   版本号形如 2026.10.07-7475b30（= 提交日期-短 SHA，即 ACR 里的镜像 tag）。
+#
+# mail-agent（第三个参数）：compass-pc 在内网、GHA 够不着，所以由本脚本经 frp stcp 隧道
+#   SSH 到 VPS 宿主回环 127.0.0.1:2222（compass-ssh-visitor 容器），以**受限密钥**
+#   ~/.ssh/compass_pc 触发 compass-pc 上的 ~/mail-agent/deploy-mail-agent.sh <版本>
+#   （该密钥在 compass-pc 的 authorized_keys 里带 forced command，只能跑那一个脚本）。
+#   镜像是否已就绪由流水线判断（最多等 15 分钟、不阻塞站点）；本脚本只负责触发。
 #
 # 为什么部署逻辑放在 VPS 上，而不是只写在工作流 YAML 里：
 #   · 回滚不该依赖 GitHub / Actions / PAT / deploy key 同时健康——SSH 上来一条
@@ -32,6 +39,7 @@
 #      失败则打印容器日志并非零退出。`docker compose up -d` 返回 0 **不等于**
 #      服务活着——崩溃循环的容器同样算"成功"（曾因此线上静默故障）。
 #   5. 清理：每个镜像仓库只保留最近 KEEP_VERSIONS 个版本号镜像。
+#   6. mail-agent（给了第三个参数时）：经隧道触发 compass-pc 上的部署脚本。
 #
 # ⚠ 回滚能退到哪一版，取决于镜像还在不在（2026-10-07 实测：ACR 两个仓库各只剩
 #   当前一个版本号 tag，历史版本已不在 → 光指望 ACR 是退不回去的）：
@@ -45,7 +53,7 @@
 set -euo pipefail
 
 # 脚本修订号：改动本脚本时一并更新，便于在日志里确认 VPS 上跑的是哪一版
-DEPLOY_REV="2026-10-12.1"
+DEPLOY_REV="2026-12-11.1"
 
 REGISTRY="${REGISTRY:-crpi-pko4rr79dtavwpp5.cn-shanghai.personal.cr.aliyuncs.com}"
 NAMESPACE="${NAMESPACE:-shaoyuanyu}"
@@ -55,6 +63,10 @@ WEBMAIL_REPO="${WEBMAIL_REPO:-ysy-homepage-webmail}"
 KEEP_VERSIONS="${KEEP_VERSIONS:-8}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-120}"
 OVERRIDE_FILE="${OVERRIDE_FILE:-/tmp/registry-override.yml}"
+# mail-agent 触发通道：VPS 宿主回环上的 frp 访问端 + 受限密钥（见文件头）
+MAIL_AGENT_SSH_USER="${MAIL_AGENT_SSH_USER:-ysy}"
+MAIL_AGENT_SSH_PORT="${MAIL_AGENT_SSH_PORT:-2222}"
+MAIL_AGENT_SSH_KEY="${MAIL_AGENT_SSH_KEY:-$HOME/.ssh/compass_pc}"
 
 # 入口标记：镜像 Cmd 里必须出现的字符串
 WEB_CMD_MARKER="server.js"
@@ -79,8 +91,16 @@ usage() {
   bash deploy.sh                            只打印当前运行版本（只读）
   bash deploy.sh <web版本>                   只更新 web（webmail 保持现状）
   bash deploy.sh <web版本> <webmail版本>       web + webmail 一起更新
+  bash deploy.sh <web版本> <webmail版本> <mail-agent版本>   再经隧道触发 compass-pc 上的 mail-agent
 版本号形如 2026.10.07-7475b30（提交日期-短SHA，即 ACR 里的镜像 tag）。
 USAGE
+}
+
+# 经 frp stcp 隧道 SSH 到 compass-pc（对方是强制命令：只接受 deploy <版本> / status）
+relay_ssh() {
+  ssh -i "$MAIL_AGENT_SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes \
+    -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
+    -p "$MAIL_AGENT_SSH_PORT" "$MAIL_AGENT_SSH_USER@127.0.0.1" "$@"
 }
 
 current_image() { # $1 = compose 服务名 → 该服务当前容器使用的镜像
@@ -101,6 +121,9 @@ status() {
       | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-' | sort -r | tr '\n' ' ' || true)"
     printf '  %-22s %s\n' "$r" "${tags:-（无）}"
   done
+  echo "--- compass-pc 上的 mail-agent（经隧道查询，失败不影响部署）---"
+  relay_ssh status 2>&1 | sed 's/^/  /' \
+    || echo "  （经隧道查询失败：$MAIL_AGENT_SSH_PORT 端口的访问端或密钥未就绪）"
 }
 
 pull_and_verify() { # $1 = 完整镜像地址, $2 = 入口必须包含的标记, $3 = 说明
@@ -171,6 +194,7 @@ prune_old_versions() {
 # ---------------------------------------------------------------------------
 WEB_VERSION="${1:-}"
 WEBMAIL_VERSION="${2:-}"
+MAIL_AGENT_VERSION="${3:-}"
 
 case "$WEB_VERSION" in
   "" | --status) status; exit 0 ;;
@@ -230,6 +254,13 @@ fi
 # 5. 清理旧版本
 prune_old_versions
 
+# 6. mail-agent：经隧道触发 compass-pc 部署（版本号由流水线或命令行给出）。
+#    失败即非零退出：站点已经更新完，不会回滚；但流水线会红，mail-agent 的状态可见。
+if [ -n "$MAIL_AGENT_VERSION" ]; then
+  echo "=== 经 frp 隧道触发 compass-pc 部署 mail-agent：$MAIL_AGENT_VERSION ==="
+  relay_ssh "deploy $MAIL_AGENT_VERSION"
+fi
+
 echo
-echo "✔ 部署完成：web=$WEB_VERSION${WEBMAIL_VERSION:+ webmail=$WEBMAIL_VERSION}"
+echo "✔ 部署完成：web=$WEB_VERSION${WEBMAIL_VERSION:+ webmail=$WEBMAIL_VERSION}${MAIL_AGENT_VERSION:+ mail-agent=$MAIL_AGENT_VERSION}"
 status

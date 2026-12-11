@@ -126,21 +126,26 @@ pnpm start        # 生产运行
 
 ### 镜像构建（阿里云 ACR）与版本回退
 
-**构建与推送全部由 ACR 完成**，GHA 只做编排。项目由两个代码仓库组成 →
-[`ysy-homepage-web`](https://github.com/shaoyuanyu/ysy-homepage-web)（本仓库，网站）与
-[`ysy-homepage-webmail`](https://github.com/shaoyuanyu/ysy-homepage-webmail)（邮件后端），
-各对应一个同名 ACR 镜像仓库。此前的「GHA 构建 + 推镜像」模式已废弃：GHA runner 在海外，
+**构建与推送全部由 ACR 完成**，GHA 只做编排。项目由三个代码仓库、三个镜像组成 →
+[`ysy-homepage-web`](https://github.com/shaoyuanyu/ysy-homepage-web)（本仓库，网站）、
+[`ysy-homepage-webmail`](https://github.com/shaoyuanyu/ysy-homepage-webmail)（邮件后端）与
+[`ysy-mail-agent`](https://github.com/shaoyuanyu/ysy-mail-agent)（邮件 agent
++ 共享邮件核心库），各对应一个同名 ACR 镜像仓库。webmail 镜像的标签是**含 `mail/` 快照**的
+提交（流水线从 mail-agent 仓库取源码放进去）；mail-agent 镜像部署到 compass-pc。
+此前的「GHA 构建 + 推镜像」模式已废弃：GHA runner 在海外，
 推 ACR 走公网跨境上行实测 <60KB/s（191MB 压缩层 30+ 分钟推不完）；换 ACR 侧构建后，
 跨境流量只剩源码（~11MB）。
 
 流程：`main` 推送 → Deploy 工作流算版本号（**= 该仓库提交日期-短SHA**，同一个提交
-永远同一个版本号）并给**两个**仓库打 `release-v*` 标签（主仓库标签用 PAT/GITHUB_TOKEN
-推；邮件仓库标签经 **deploy key** 跨仓库推，见 `WEBMAIL_REPO_DEPLOY_KEY`；**标签与镜像
-都已存在则直接复用、不重建**）→ ACR 两个镜像仓库各自绑定对应 GitHub 仓库、由**内置
-规则**构建**各自仓库根的 Dockerfile**（天然正确，无需自定义规则），产出
-`2026.10.07-7475b30` 这类**版本号镜像** → 工作流轮询两个版本号镜像可拉取 → SSH 到 VPS
-调用 `~/personal-homepage/deploy.sh <web版本> [<邮件版本>]`（拉取 + **入口 Cmd 校验**
-+ 重建容器 + **健康探测**）→ 对生产跑冒烟用例。
+永远同一个版本号）并给**三个**仓库打 `release-v*` 标签（主仓库标签用 PAT/GITHUB_TOKEN
+推；邮件仓库与 mail-agent 仓库的标签各经自己的 **deploy key** 跨仓库推；**标签与镜像
+都已存在则直接复用、不重建**）→ ACR 三个镜像仓库各自绑定对应 GitHub 仓库、由**内置
+规则**构建**各自仓库根的 Dockerfile**（天然正确，无需自定义规则；ACR 一个 GitHub 仓库
+只能被一个镜像仓库监听，所以 mail-agent 独立成仓库），产出
+`2026.10.07-7475b30` 这类**版本号镜像** → 工作流轮询版本号镜像可拉取 → SSH 到 VPS
+调用 `~/personal-homepage/deploy.sh <web版本> [<邮件版本> [<mail-agent版本>]]`（拉取 + **入口 Cmd 校验**
++ 重建容器 + **健康探测**；给了第三个参数时再经 frp 隧道触发 compass-pc 上的 mail-agent 部署）
+→ 对生产跑冒烟用例。
 
 **部署脚本在 VPS 上**（`scripts/deploy.sh` 是唯一事实来源，VPS 上跑的是它的副本；
 改完必须同步，否则流水线跑的还是旧脚本——部署步骤发现脚本缺失会明确报错）：
@@ -152,7 +157,8 @@ scp -i ~/.ssh/vps-deploy scripts/deploy.sh ysy@106.14.135.32:~/personal-homepage
 **回退**（两种写法等价）：
 
 1. Actions → Deploy → Run workflow → `version` 填 web 旧版本号、`webmail_version`
-   填邮件旧版本号（可选，不填则只回滚 web）→ 拉取 + 重建 + 冒烟完整跑一遍；
+   填邮件旧版本号（可选，不填则只回滚 web）、`mail_agent_version` 填 mail-agent 旧版本号
+   （可选，版本号与 webmail 各自独立）→ 拉取 + 重建 + 冒烟完整跑一遍；
 2. 或直接 SSH 到 VPS：`cd ~/personal-homepage && bash deploy.sh <旧版本>` —— 不依赖
    GitHub/Actions 健康；不带参数时只打印当前运行版本与本地保留的版本。
 
@@ -163,21 +169,24 @@ scp -i ~/.ssh/vps-deploy scripts/deploy.sh ysy@106.14.135.32:~/personal-homepage
 
 前置配置：
 
-1. 阿里云 ACR 个人版：命名空间下建两个镜像仓库 `ysy-homepage-web` 与
-   `ysy-homepage-webmail`（推荐私有）。两个仓库均在「构建」页**绑定对应的 GitHub
-   仓库**（`shaoyuanyu/ysy-homepage-web` / `shaoyuanyu/ysy-homepage-webmail`），
-   开启「代码变更自动构建镜像」+「海外机器构建」；构建规则用系统**内置规则**
-   （标签 `release-v$version` → 镜像版本 `$version`，不可编辑也无需编辑）——
-   不需要任何自定义规则。
+1. 阿里云 ACR 个人版：命名空间下建三个镜像仓库 `ysy-homepage-web`、`ysy-homepage-webmail`
+   与 `ysy-mail-agent`（推荐私有）。三个都在「构建」页**绑定对应的 GitHub
+   仓库**（`shaoyuanyu/ysy-homepage-web` / `shaoyuanyu/ysy-homepage-webmail` /
+   `shaoyuanyu/ysy-mail-agent`），开启「代码变更自动构建镜像」+「海外机器构建」；
+   构建规则都用系统**内置规则**（标签 `release-v$version` → 镜像版本 `$version`，不可编辑
+   也无需编辑）——不需要任何自定义规则。另在主仓库加 Variable `MAIL_AGENT_ENABLED=true`
+   启用流水线里的 mail-agent 环节（不加则流水线行为不变）。
 2. 仓库 `Settings → Secrets and variables → Actions`：
 
    | 类型 | 名称 | 值 |
    |---|---|---|
    | Variable | `REGISTRY` | ACR 公网地址（如 `<实例>.cn-shanghai.cr.aliyuncs.com`） |
    | Variable | `IMAGE_NAMESPACE` | ACR 命名空间，如 `shaoyuanyu` |
+   | Variable | `MAIL_AGENT_ENABLED` | `true`：启用 mail-agent 镜像的构建与部署 |
    | Secret | `REGISTRY_USERNAME` | ACR 用户名 |
    | Secret | `REGISTRY_PASSWORD` | ACR 固定密码（GHA 拉 manifest 校验与 VPS 拉取共用） |
    | Secret | `WEBMAIL_REPO_DEPLOY_KEY` | 邮件仓库 deploy key 私钥（写权限；跨仓库推标签用） |
+   | Secret | `MAIL_AGENT_REPO_DEPLOY_KEY` | mail-agent 仓库 deploy key 私钥（写权限；跨仓库推标签用） |
    | Secret（可选） | `AUTOMERGE_TOKEN` | PAT：推主仓库标签时优先（未配置回退 `GITHUB_TOKEN`） |
 
 3. VPS 上放一份部署脚本（首次必做；之后每次改 `scripts/deploy.sh` 都要重传）：

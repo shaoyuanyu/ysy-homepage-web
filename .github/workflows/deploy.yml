@@ -16,6 +16,10 @@ on:
         description: "回滚：webmail 镜像版本号（如 2026.10.07-69642d6）。留空 = 回滚时不动 webmail"
         required: false
         type: string
+      mail_agent_version:
+        description: "回滚：mail-agent 镜像版本号（如 2026.12.12-abcdef1）。留空 = 不动 mail-agent"
+        required: false
+        type: string
 
 # 部署串行化：两次快速 push 不会并发改线上
 concurrency:
@@ -23,14 +27,21 @@ concurrency:
   cancel-in-progress: false
 
 # ============================================================================
-# 构建与推送**全部由阿里云 ACR 完成**，GHA 只做编排。涉及两个代码仓库：
+# 构建与推送**全部由阿里云 ACR 完成**，GHA 只做编排。涉及三个代码仓库、三个镜像：
 #
-#   ysy-homepage-web      → ACR 镜像仓库 ysy-homepage-web      （网站镜像）
-#   ysy-homepage-webmail  → ACR 镜像仓库 ysy-homepage-webmail  （邮件后端镜像）
+#   ysy-homepage-web        → ACR 镜像仓库 ysy-homepage-web        （网站镜像）
+#   ysy-homepage-webmail    → ACR 镜像仓库 ysy-homepage-webmail    （邮件后端镜像；
+#                             标签是**含 mail/ 快照**的提交，见下）
+#   ysy-mail-agent         → ACR 镜像仓库 ysy-mail-agent         （mail-agent 镜像；
+#                             mail 包的源码与镜像都在这个仓库）
 #
-# 两个 ACR 镜像仓库各自绑定对应的 GitHub 仓库，由各自的**内置规则**
+# 三个镜像仓库各自绑定对应的 GitHub 仓库，由各自的**内置规则**
 # （tags:release-v$version → 镜像版本 $version）构建**各自仓库根的 Dockerfile**：
-# 两边根 Dockerfile 正是各自服务的构建文件，天然正确、不需要任何自定义规则。
+# 三边根 Dockerfile 正是各自服务的构建文件，天然正确、不需要任何自定义规则。
+# （ACR 一个 GitHub 仓库只能被一个镜像仓库监听构建，所以 mail-agent 必须独立成仓库。）
+# mail 包的源码在 ysy-mail-agent：webmail 的标签要推时**总是**先从那里把源码
+# 快照进 `mail/`（所以 MAIL_AGENT_REPO_DEPLOY_KEY 是必需项，不是可选）。
+# mail-agent 镜像本身的构建与部署由仓库 Variable MAIL_AGENT_ENABLED=true 启用。
 #
 # 正常流程：
 #   1. main 推送 → 本工作流算版本号并打标签：
@@ -39,14 +50,22 @@ concurrency:
 #          被重新构建、容器也不会白重启（邮件镜像是最慢的一个，收益最明显）；
 #        · 标签与镜像都已存在 → **直接复用**（不重推、不重建）；
 #          标签在但镜像被清理过 → 删标签重推，触发重建；
-#        · 邮件仓库的版本号取自该仓库自身 HEAD（两仓库历史独立），标签经
-#          deploy key 跨仓库推送（deploy key 推送是普通 push 事件，ACR 正常收到）。
-#   2. ACR 两侧各自检测标签 → 构建并产出同名版本号镜像（产物经阿里云内部链路上架）；
+#        · 邮件仓库与 mail-agent 仓库的版本号各取自**它们自身**的 HEAD（历史独立），
+#          标签经各自的 deploy key 跨仓库推送（deploy key 推送是普通 push 事件，ACR 正常收到）；
+#        · 启用 mail-agent 时，webmail 的标签指向**含 mail/ 快照**的提交：webmail 运行时
+#          import mail/src/*，而 mail 包的源码只在 ysy-mail-agent 里，流水线先把
+#          它 rsync 进 webmail 克隆的 mail/ 并提交，再打标签。
+#   2. ACR 三个镜像仓库各自检测标签 → 构建并产出同名版本号镜像（产物经阿里云内部链路上架）；
 #      GHA 侧**不跑任何 docker build/push**；
 #   3. 本工作流轮询两个版本号镜像"是否已经可拉取"——只等有没有，**不校验内容**
 #      （内容校验在 VPS 侧 deploy.sh 里做，见下）；
 #   4. SSH 到 VPS：登录 ACR → 调用 VPS 上的 ~/personal-homepage/deploy.sh
-#      <web版本> [<邮件版本>] → 拉取、校验入口 Cmd、重建容器、健康探测、清理旧版本。
+#      <web版本> [<邮件版本> [<mail-agent版本>]] → 拉取、校验入口 Cmd、重建容器、
+#      健康探测、清理旧版本。
+#   5. mail-agent（仅 MAIL_AGENT_ENABLED=true）：等它的镜像就绪，最多 15 分钟且
+#      **不阻塞站点部署**——超时只告警、站点照常上线，由最后的收尾步骤把本次运行判红；
+#      就绪则由 deploy.sh 的第三个参数经 frp 隧道 SSH 到 compass-pc，触发那里的
+#      ~/mail-agent/deploy-mail-agent.sh <版本>（拉取 + 入口校验 + 重启 + 健康探测）。
 #
 # 为什么部署逻辑在 VPS 上而不在本文件里：
 #   · 回滚不该依赖 GitHub / Actions / PAT / deploy key 同时健康——SSH 上去一条
@@ -60,17 +79,21 @@ concurrency:
 #
 # 回滚：workflow_dispatch —— version 填 web 旧版本号、webmail_version 填邮件旧
 #   版本号（两个镜像的全部版本都留在 ACR，各自永不覆写）。只填 version 时仅回滚
-#   web、webmail 保持现状（但仍会健康探测它）。
+#   web、webmail 保持现状（但仍会健康探测它）。mail_agent_version 填了才动 mail-agent
+#   （它与 webmail 的版本号各自独立，不再跟随）。
 #
 # 为什么不在 GHA 构建：GHA runner 在海外，推 ACR 跨境上行实测 <60KB/s
 #   （84.7 MB 的 web 镜像 30+ 分钟推不完）→ 此路不通。ACR 侧构建时跨境流量
 #   只剩源码（~11 MB）。
 #
 # 依赖：仓库 Variables  REGISTRY（ACR 公网地址）/ IMAGE_NAMESPACE（命名空间）
+#                      MAIL_AGENT_ENABLED（设为 true 才构建/部署 mail-agent 镜像）
 #      仓库 Secrets    REGISTRY_USERNAME / REGISTRY_PASSWORD（私有镜像仓库）
 #                      WEBMAIL_REPO_DEPLOY_KEY（邮件后端仓库 deploy key，
 #                      写权限——跨仓库推标签；deploy key 推送是普通 push 事件，
 #                      正常送达 ACR）
+#                      MAIL_AGENT_REPO_DEPLOY_KEY（mail-agent 仓库 deploy key，写权限；
+#                      必需——webmail 镜像的构建要从该仓库快照 mail/）
 #                      VPS_HOST / VPS_USER / VPS_SSH_KEY
 #      Secret（可选）  AUTOMERGE_TOKEN（PAT）：推主仓库标签时优先使用
 #                      （GITHUB_TOKEN 推送的事件是否送达 ACR 未实测；PAT 一定送达）
@@ -96,21 +119,31 @@ jobs:
         env:
           IN_REGISTRY: ${{ vars.REGISTRY }}
           IN_NAMESPACE: ${{ vars.IMAGE_NAMESPACE }}
+          IN_MAIL_AGENT_ENABLED: ${{ vars.MAIL_AGENT_ENABLED }}
           IN_VERSION: ${{ github.event.inputs.version }}
           IN_WEBMAIL_VERSION: ${{ github.event.inputs.webmail_version }}
+          IN_MAIL_AGENT_VERSION: ${{ github.event.inputs.mail_agent_version }}
         run: |
           REGISTRY="${IN_REGISTRY:?未配置仓库 Variable REGISTRY（ACR 公网地址）}"
           NAMESPACE="${IN_NAMESPACE:?未配置仓库 Variable IMAGE_NAMESPACE（ACR 命名空间）}"
           REPO="${{ github.event.repository.name }}"        # ysy-homepage-web
           WEBMAIL_REPO="ysy-homepage-webmail"
+          MAIL_AGENT_GH_REPO="ysy-mail-agent"          # GitHub 仓库（克隆 / 推标签）
+          MAIL_AGENT_REPO="ysy-mail-agent"                # ACR 镜像仓库
+          # 只有显式设为 true 才启用 mail-agent（ACR 镜像仓库与规则配好之前保持关闭）
+          MAIL_AGENT_ENABLED="false"
+          if [ "$IN_MAIL_AGENT_ENABLED" = "true" ]; then MAIL_AGENT_ENABLED="true"; fi
           {
             echo "REGISTRY=$REGISTRY"
             echo "NAMESPACE=$NAMESPACE"
             echo "REPO=$REPO"
             echo "WEBMAIL_REPO=$WEBMAIL_REPO"
+            echo "MAIL_AGENT_GH_REPO=$MAIL_AGENT_GH_REPO"
+            echo "MAIL_AGENT_REPO=$MAIL_AGENT_REPO"
+            echo "MAIL_AGENT_ENABLED=$MAIL_AGENT_ENABLED"
           } >> "$GITHUB_ENV"
           if [ -n "$IN_VERSION" ]; then
-            echo "回滚模式：web=$IN_VERSION；webmail=${IN_WEBMAIL_VERSION:-（保持现状，不动）}"
+            echo "回滚模式：web=$IN_VERSION；webmail=${IN_WEBMAIL_VERSION:-（保持现状，不动）}；mail-agent=${IN_MAIL_AGENT_VERSION:-（保持现状，不动）}"
             {
               echo "VERSION=$IN_VERSION"
               echo "IMAGE=$REGISTRY/$NAMESPACE/$REPO:$IN_VERSION"
@@ -120,6 +153,14 @@ jobs:
               {
                 echo "WEBMAIL_VERSION=$IN_WEBMAIL_VERSION"
                 echo "WEBMAIL_IMAGE=$REGISTRY/$NAMESPACE/$WEBMAIL_REPO:$IN_WEBMAIL_VERSION"
+              } >> "$GITHUB_ENV"
+            fi
+            # mail-agent：版本号与 webmail 各自独立，只有显式填了才动它
+            MAIL_AGENT_VERSION="$IN_MAIL_AGENT_VERSION"
+            if [ -n "$MAIL_AGENT_VERSION" ]; then
+              {
+                echo "MAIL_AGENT_VERSION=$MAIL_AGENT_VERSION"
+                echo "MAIL_AGENT_IMAGE=$REGISTRY/$NAMESPACE/$MAIL_AGENT_REPO:$MAIL_AGENT_VERSION"
               } >> "$GITHUB_ENV"
             fi
           else
@@ -144,25 +185,35 @@ jobs:
         if: env.SKIP_BUILD != '1'
         env:
           WM_DEPLOY_KEY: ${{ secrets.WEBMAIL_REPO_DEPLOY_KEY }}
+          MA_DEPLOY_KEY: ${{ secrets.MAIL_AGENT_REPO_DEPLOY_KEY }}
         run: |
           set -e
 
-          # 打标签的唯一目的 = 让 ACR 构建。因此三种情况分开处理：
+          # 打标签的唯一目的 = 让 ACR 构建。三种情况：
           #   标签 + 镜像都在  → 复用（同一个提交就是同一份产物，不重推不重建）
           #   标签在、镜像没了 → 删标签重推（控制台清理过 / 上次构建失败）
           #   标签不在        → 正常推送
-          push_tag_if_needed() {
-            tag="$1"; image="$2"
-            if git ls-remote --tags origin "refs/tags/$tag" | grep -q .; then
-              if docker manifest inspect "$image" >/dev/null 2>&1; then
-                echo "复用：标签 $tag 与镜像均已存在，跳过重建"
-                return 0
-              fi
-              echo "标签 $tag 已存在但镜像缺失，删除后重推以触发重建"
-              git push origin ":refs/tags/$tag" || true
+          # tag_needs_push <仓库目录> <标签> <镜像>：返回 0 = 需要推，1 = 可复用
+          tag_needs_push() {
+            repo="$1"; tag="$2"; image="$3"
+            refs="$(git -C "$repo" ls-remote --tags origin "refs/tags/$tag" 2>&1)" \
+              || { echo "!!! 读远端标签失败（$repo）：$refs" >&2; exit 1; }
+            if [ -z "$refs" ]; then
+              return 0
             fi
-            git tag -f "$tag"
-            git push origin "$tag"
+            if docker manifest inspect "$image" >/dev/null 2>&1; then
+              echo "复用：标签 $tag 与镜像均已存在，跳过重建"
+              return 1
+            fi
+            echo "标签 $tag 已存在但镜像缺失（$image），删除后重推以触发重建"
+            return 0
+          }
+          # push_release_tag <仓库目录> <标签>：删旧标签（若有）后把该目录的 HEAD 推成标签
+          push_release_tag() {
+            repo="$1"; tag="$2"
+            git -C "$repo" push origin ":refs/tags/$tag" || true
+            git -C "$repo" tag -f "$tag"
+            git -C "$repo" push origin "$tag"
             echo "已推送标签：$tag（ACR 开始构建）"
           }
 
@@ -171,10 +222,12 @@ jobs:
           if [ -n "$PUSH_TOKEN" ]; then
             git remote set-url origin "https://x-access-token:${PUSH_TOKEN}@github.com/${{ github.repository }}.git"
           fi
-          push_tag_if_needed "$RELEASE_TAG" "$IMAGE"
+          if tag_needs_push . "$RELEASE_TAG" "$IMAGE"; then
+            push_release_tag . "$RELEASE_TAG"
+          fi
 
           # ---- 邮件后端仓库（webmail）：deploy key 跨仓库推标签。版本号取邮件
-          #      仓库自身 HEAD 的提交日期 + 短 SHA（两仓库历史独立）。----
+          #      仓库自身 HEAD 的提交日期 + 短 SHA。----
           if [ -z "$WM_DEPLOY_KEY" ]; then
             echo "!!! 未配置 WEBMAIL_REPO_DEPLOY_KEY（邮件仓库 deploy key），无法推 webmail 标签"
             exit 1
@@ -182,19 +235,69 @@ jobs:
           install -d -m 700 ~/.ssh
           printf '%s\n' "$WM_DEPLOY_KEY" > ~/.ssh/wm_deploy_key
           chmod 600 ~/.ssh/wm_deploy_key
-          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/wm_deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          WM_SSH="ssh -i $HOME/.ssh/wm_deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
           WM_URL="git@github.com:${{ github.repository_owner }}/$WEBMAIL_REPO.git"
           rm -rf /tmp/wm-repo
-          git clone --depth 1 "$WM_URL" /tmp/wm-repo
-          cd /tmp/wm-repo
-          WM_SHA="$(git rev-parse --short=7 HEAD)"
-          WM_VERSION="$(TZ=UTC git show -s --format=%cd --date=format:%Y.%m.%d HEAD)-$WM_SHA"
+          git clone --depth 1 -c core.sshCommand="$WM_SSH" "$WM_URL" /tmp/wm-repo
+          WM_SHA="$(git -C /tmp/wm-repo rev-parse --short=7 HEAD)"
+          WM_VERSION="$(TZ=UTC git -C /tmp/wm-repo show -s --format=%cd --date=format:%Y.%m.%d HEAD)-$WM_SHA"
           WM_IMAGE="$REGISTRY/$NAMESPACE/$WEBMAIL_REPO:$WM_VERSION"
-          push_tag_if_needed "release-v$WM_VERSION" "$WM_IMAGE"
-          cd - >/dev/null
+
+          # ---- mail-agent 仓库（独立仓库）：webmail 的标签要推时**必须**有它——webmail 运行时
+          #      import mail/src/*，而 mail 包的源码只在这个仓库里；启用 mail-agent 部署时
+          #      还要给它自己打标签（镜像由它根 Dockerfile 经 ACR 内置规则构建）。----
+          wm_needs_push=0
+          if tag_needs_push /tmp/wm-repo "release-v$WM_VERSION" "$WM_IMAGE"; then
+            wm_needs_push=1
+          fi
+          MA_VERSION=""
+          MAIL_AGENT_IMAGE=""
+          MA_SHA=""
+          if [ "$wm_needs_push" = 1 ] || [ "$MAIL_AGENT_ENABLED" = "true" ]; then
+            if [ -z "$MA_DEPLOY_KEY" ]; then
+              echo "!!! 未配置 MAIL_AGENT_REPO_DEPLOY_KEY（mail-agent 仓库 deploy key，写权限）"
+              echo "!!! webmail 镜像的构建需要把该仓库的源码快照进 mail/，不能跳过"
+              exit 1
+            fi
+            printf '%s\n' "$MA_DEPLOY_KEY" > ~/.ssh/ma_deploy_key
+            chmod 600 ~/.ssh/ma_deploy_key
+            MA_SSH="ssh -i $HOME/.ssh/ma_deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+            MA_URL="git@github.com:${{ github.repository_owner }}/$MAIL_AGENT_GH_REPO.git"
+            rm -rf /tmp/ma-repo
+            git clone --depth 1 -c core.sshCommand="$MA_SSH" "$MA_URL" /tmp/ma-repo
+            MA_SHA="$(git -C /tmp/ma-repo rev-parse --short=7 HEAD)"
+            MA_VERSION="$(TZ=UTC git -C /tmp/ma-repo show -s --format=%cd --date=format:%Y.%m.%d HEAD)-$MA_SHA"
+            MAIL_AGENT_IMAGE="$REGISTRY/$NAMESPACE/$MAIL_AGENT_REPO:$MA_VERSION"
+          fi
+
+          # webmail 的标签是**含 mail/ 快照**的提交：先快照、再打标签（复用时什么都不做）
+          if [ "$wm_needs_push" = 1 ]; then
+            rsync -a --delete \
+              --exclude .git --exclude .github --exclude Dockerfile --exclude .dockerignore \
+              --exclude node_modules --exclude .test-data --exclude data --exclude .DS_Store \
+              --exclude scripts/deploy-mail-agent.sh \
+              /tmp/ma-repo/ /tmp/wm-repo/mail/
+            git -C /tmp/wm-repo add -f -A mail
+            git -C /tmp/wm-repo -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "chore: snapshot mail/ from ysy-mail-agent@$MA_SHA" \
+              || echo "（mail/ 快照与仓库现状一致，无新提交）"
+            push_release_tag /tmp/wm-repo "release-v$WM_VERSION"
+          fi
+
+          # mail-agent 自己的标签（版本号取它自身 HEAD）：只在启用时推
+          if [ "$MAIL_AGENT_ENABLED" = "true" ] \
+            && tag_needs_push /tmp/ma-repo "release-v$MA_VERSION" "$MAIL_AGENT_IMAGE"; then
+            push_release_tag /tmp/ma-repo "release-v$MA_VERSION"
+          fi
           {
             echo "WEBMAIL_VERSION=$WM_VERSION"
             echo "WEBMAIL_IMAGE=$WM_IMAGE"
+            if [ "$MAIL_AGENT_ENABLED" = "true" ]; then
+              echo "MAIL_AGENT_VERSION=$MA_VERSION"
+              echo "MAIL_AGENT_WANTED=$MA_VERSION"
+              echo "MAIL_AGENT_IMAGE=$MAIL_AGENT_IMAGE"
+            fi
           } >> "$GITHUB_ENV"
 
       - name: Wait for ACR builds
@@ -224,6 +327,25 @@ jobs:
             sleep 20
           done
 
+      - name: Wait for mail-agent image (non-blocking for site)
+        if: env.SKIP_BUILD != '1' && env.MAIL_AGENT_VERSION != ''
+        run: |
+          # 只判断镜像是否已可拉取。最多等 15 分钟：超时**不阻塞站点部署**——
+          # 清空 MAIL_AGENT_VERSION（站点照常上线、compass-pc 留在旧版本），
+          # 由最后的收尾步骤把本次运行判红。回滚模式（SKIP_BUILD=1）不等：
+          # compass-pc 侧脚本拉不到会退回本地同名镜像。
+          deadline=$((SECONDS + 900))
+          while ! docker manifest inspect "$MAIL_AGENT_IMAGE" >/dev/null 2>&1; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::warning::mail-agent 镜像 15 分钟内未就绪：$MAIL_AGENT_IMAGE —— 站点照常部署，mail-agent 本次不更新"
+              echo "MAIL_AGENT_VERSION=" >> "$GITHUB_ENV"
+              echo "MAIL_AGENT_IMAGE_MISSING=1" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "✔ mail-agent 镜像已就绪：$MAIL_AGENT_IMAGE"
+
       - name: Deploy to VPS
         uses: appleboy/ssh-action@v1
         with:
@@ -247,12 +369,27 @@ jobs:
               echo "${{ secrets.REGISTRY_PASSWORD }}" \
                 | docker login "${{ env.REGISTRY }}" -u "${{ secrets.REGISTRY_USERNAME }}" --password-stdin
             fi
-            # 版本号与仓库名由流水线传入；WEBMAIL_VERSION 为空 = 本次只动 web
+            # 第三个参数（mail-agent 版本）需要新版 deploy.sh：旧版会把它当空气，
+            # 流水线却以为部署成功了 —— 这里先确认 VPS 上的脚本支持它。
+            if [ -n "${{ env.MAIL_AGENT_VERSION }}" ] && ! grep -q 'MAIL_AGENT_VERSION' "$DEPLOY_SH"; then
+              echo "!!! VPS 上的 deploy.sh 版本过旧（不支持第三个参数 mail-agent）"
+              echo "!!! 同步（仓库 scripts/deploy.sh 是唯一事实来源）："
+              echo "!!!   scp scripts/deploy.sh <user>@<host>:~/personal-homepage/deploy.sh"
+              exit 1
+            fi
+            # 版本号与仓库名由流水线传入；WEBMAIL_VERSION 为空 = 本次只动 web；
+            # MAIL_AGENT_VERSION 非空 = 额外经隧道触发 compass-pc 上的 mail-agent 部署
             REGISTRY="${{ env.REGISTRY }}" \
             NAMESPACE="${{ env.NAMESPACE }}" \
             WEB_REPO="${{ env.REPO }}" \
             WEBMAIL_REPO="${{ env.WEBMAIL_REPO }}" \
-            bash "$DEPLOY_SH" "${{ env.VERSION }}" "${{ env.WEBMAIL_VERSION }}"
+            bash "$DEPLOY_SH" "${{ env.VERSION }}" "${{ env.WEBMAIL_VERSION }}" "${{ env.MAIL_AGENT_VERSION }}"
+
+      - name: Fail if mail-agent image is missing
+        if: env.MAIL_AGENT_IMAGE_MISSING == '1'
+        run: |
+          echo "::error::mail-agent 镜像 ${{ env.MAIL_AGENT_WANTED }} 没构建出来（站点已照常部署，compass-pc 仍在旧版本）。到 ACR 控制台 ${{ env.REGISTRY }}/${{ env.NAMESPACE }}/${{ env.MAIL_AGENT_REPO }} 的「构建日志」排查；修好后用 workflow_dispatch 填 mail_agent_version=${{ env.MAIL_AGENT_WANTED }} 重跑。"
+          exit 1
 
   smoke-test:
     name: Smoke Test (Production)
