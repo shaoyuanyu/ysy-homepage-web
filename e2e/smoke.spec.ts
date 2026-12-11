@@ -170,6 +170,20 @@ async function expectBodyText(page: Page, expected: string | RegExp) {
   }
 }
 
+/**
+ * 点页面右下角的按钮之前，先等 toast 散干净。
+ *
+ * toast 叠在右下角（`fixed bottom-4 right-4`），会盖住它正下方的按钮；更要命的是
+ * Base UI 的 viewport 在 `mouseenter` 时 `pauseTimers()`——Playwright 的点击被拦时会
+ * 反复把指针移到目标上，于是 toast 永远不消失、点击永远被拦，直接死锁到用例超时
+ * （2026-12-11 CI：`通讯录：…自动收录一键存入…` 卡在点「存入通讯录」30s）。
+ * 先把指针挪到左上角（离开 viewport → 计时恢复），再等它们自然消失（默认 5s）。
+ */
+async function waitForToastsToClear(page: Page) {
+  await page.mouse.move(4, 4);
+  await expect(page.locator('[data-slot="toast"]')).toHaveCount(0, { timeout: 15_000 });
+}
+
 async function expectPageOk(page: Page, path: string, heading?: string) {
   const res = await page.goto(path, { waitUntil: "domcontentloaded" });
   expect(res?.status(), `${path} 应返回 200`).toBe(200);
@@ -9116,6 +9130,8 @@ test.describe("站内邮件（/mail）", () => {
     });
 
     test("通讯录：空态 → 新增 → 编辑 → 自动收录一键存入 → 删除", async ({ page }) => {
+      // 两处 `waitForToastsToClear` 各最多等一个 toast 寿命（5s），慢机器上留足余量
+      test.setTimeout(60_000);
       const calls = { flags: [], send: [], delete: [], contacts: [] as unknown[] };
       await stubMailApi(page, calls);
       const code = new TOTP({ secret: totpSecret! }).generate();
@@ -9187,6 +9203,8 @@ test.describe("站内邮件（/mail）", () => {
       await expect(rows.nth(0)).toContainText("张老師（改名）");
 
       // 自动收录一键存入：bob@example.com 存入后收录区清空
+      // ⚠ 前面三步各留了一条 toast，叠在右下角正好盖住这个按钮（见 waitForToastsToClear）
+      await waitForToastsToClear(page);
       await known.nth(0).getByRole("button", { name: "存入通讯录" }).click();
       await expect.poll(() => calls.contacts.length).toBe(3);
       expect(calls.contacts[2]).toMatchObject({ method: "POST", body: { email: "bob@example.com" } });
@@ -9194,6 +9212,7 @@ test.describe("站内邮件（/mail）", () => {
       await expect(rows).toHaveCount(2);
 
       // 删除：确认弹窗 → 确认后才删
+      await waitForToastsToClear(page);
       await rows.nth(0).hover();
       await rows.nth(0).getByRole("button", { name: "删除" }).click();
       const confirm = page.locator('[data-slot="confirm-dialog"]');
