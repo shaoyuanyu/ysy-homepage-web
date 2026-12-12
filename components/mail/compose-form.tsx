@@ -84,7 +84,7 @@ const HEADER_LABEL = "text-muted-foreground transition-colors group-focus-within
  *    就是第三层轮廓；改铺淡底色又会和 chip 的 `bg-muted` 撞成一片。用户报「边缘线条描边
  *    之间还是比较冲突」——最干净的解法是**控件零装饰**：只留光标作为聚焦提示，着色只
  *    交给 chip（全表单唯一有填充的元素）。
- *    —— 全站普通输入框仍然是 ring-2 规范（CLAUDE.md「输入框边框」），只此处例外。 */
+ *    —— 全站普通输入框仍然是 ring-2 规范（AGENTS.md「输入框边框」），只此处例外。 */
 const BARE_CONTROL =
   "rounded-md border-0 bg-transparent px-1.5 -mx-1.5 shadow-none focus-visible:ring-0 dark:bg-transparent";
 

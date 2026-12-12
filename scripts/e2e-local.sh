@@ -26,7 +26,7 @@ kill_port() {
 # （dev 的 turbopack 产物与生产构建产物混在一起）。
 # ⚠ 只杀监听套接字那个子进程，**父进程 `next dev` 仍活着继续写**，所以必须按命令行再杀一次。
 # ⚠ 模式写成 `next [d]ev`（正则）：这样**调用者的命令行里即使出现这串字面量**（例如你正拿着
-#   `pkill -f "next dev"` 调试）也不会把自己杀掉——实测过一次自匹配（同 CLAUDE.md
+#   `pkill -f "next dev"` 调试）也不会把自己杀掉——实测过一次自匹配（同 AGENTS.md
 #   「静默失效陷阱」里 `pkill -f "tsx src/index.ts"` 那笔）。
 echo "=== [0/3] 清场：结束 3000 端口与 dev server ==="
 kill_port

@@ -263,7 +263,7 @@ export function AccountsDialog() {
   /**
    * 邮箱地址变更：顺带把两个主机名跟着域名走。
    * ⚠ 副作用（更新 autoHostsRef）写在 setState **之外**——StrictMode 下 updater 会被
-   *   调用两次，写在里面会重复执行（CLAUDE.md「静默失效陷阱 5」）。
+   *   调用两次，写在里面会重复执行（AGENTS.md「静默失效陷阱 5」）。
    * ⚠ 用户手改过的主机名不动：只在字段为空、或仍是上次自动填的值时才覆盖。
    */
   const patchEmail = useCallback(

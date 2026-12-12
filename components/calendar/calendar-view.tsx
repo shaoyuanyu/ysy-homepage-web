@@ -925,7 +925,7 @@ export function CalendarView() {
             宽屏（lg）`48rem`(768px) —— 才能**左右分栏**（左栏 356px、右栏时间线 320px）。
             ⚠ `min(...)` 自带边距，两个宽度类都必须带 `!`（important）：`DialogContent`
                基础类里的 `sm:max-w-sm`(384) 是**变体类**，会压过无变体的 `max-w-*`
-               —— 实测不加 `!` 时 900px 视口下弹窗被顶成 384px（CLAUDE.md 记过这个坑）。
+               —— 实测不加 `!` 时 900px 视口下弹窗被顶成 384px（AGENTS.md 记过这个坑）。
                `lg:` 变体排在无变体之后，所以宽屏仍取 48rem。 */}
         <DialogContent className="max-h-[85vh] overflow-y-auto max-w-[min(calc(100%-2rem),32rem)]! lg:max-w-[min(calc(100%-2rem),48rem)]!">
           {/* 左缘类别色条：一眼区分摘要/全文/…（与 /venues 会议卡同一视觉语言） */}

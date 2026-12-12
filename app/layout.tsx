@@ -68,7 +68,7 @@ export default async function RootLayout({
   // 性能：本站在修复字体/版式前即为「所有页面每次请求 SSR」（构建产物中零个
   // 页面级预渲染 .body、响应头 Cache-Control: no-store），故此处的 getLocale()
   // 不引入任何额外动态渲染开销（实测注入前后每请求服务端处理时间 62~68ms 不变）。
-  // 逐页静态化（需在每个 page 补 setRequestLocale）是独立议题，见 CLAUDE.md。
+  // 逐页静态化（需在每个 page 补 setRequestLocale）是独立议题，见 AGENTS.md。
   const locale = await getLocale();
 
   return (

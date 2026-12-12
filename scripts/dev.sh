@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本机 dev 环境的**唯一入口**（3000 端口单一实例）。规矩见 CLAUDE.md
+# 本机 dev 环境的**唯一入口**（3000 端口单一实例）。规矩见 AGENTS.md
 # 「dev / standalone 运行规范：3000 端口单一实例」。
 #
 #   bash scripts/dev.sh start     # 断言 3000 干净 → 脱离终端起 dev → 断言监听者是自己 → 探活

@@ -7,7 +7,7 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
   // 输入框规范（2026-10-06 用户指定，勿改回）：① 边框 2px——1x 屏上 1px 圆角
   // 描边的弧线段抗锯齿后只剩约七成墨量、比直线浅；2px 是弧线满覆盖的最小整数档。
   // ② 聚焦 = 只加光晕（ring-2 ring-ring/40，同写邮件头部 BARE_CONTROL），不给
-  // 边框换深色——深色描边会放大圆角弧线的问题，纯光晕观感更干净（详解见 CLAUDE.md）
+  // 边框换深色——深色描边会放大圆角弧线的问题，纯光晕观感更干净（详解见 AGENTS.md）
   return (
     <InputPrimitive
       type={type}
