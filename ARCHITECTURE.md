@@ -1,11 +1,14 @@
 # 个人学术网站 · 技术架构
 
-> 最后更新：2026-10-07
+> 最后更新：2026-12-12
 > 目标：可拓展、可维护、可持续迭代的个人学术网站
 >
 > ⚠ 本文档记录总体设计与早期选型；部署细节持续演进，**现状以 `CLAUDE.md`（开发指南）
 > 与 `README.md` 为准**。2026-10 关键变化：镜像由**阿里云 ACR 构建**（非 GHA）、
 > 反代用 **Nginx**（非 Caddy）、**邮件后端已拆分到独立仓库 `ysy-homepage-webmail`**。
+> 2026-12 变化：**邮件核心库与邮件 agent（mailagentd）拆分到独立仓库 `ysy-mail-agent`**
+> （ACR 一个 GitHub 仓库只能被一个镜像仓库监听），mail-agent 跑在内网的 compass-pc 上、
+> 经 frp stcp 隧道接入（见 README 的「镜像构建」与 CLAUDE.md 的「站内邮件后端」）。
 
 ## 1. 需求总览
 
@@ -40,7 +43,7 @@
 ## 3. 目录结构
 
 ```
-ysy-homepage-web/                 # 站点仓库（邮件后端见独立仓库 ysy-homepage-webmail）
+ysy-homepage-web/                 # 站点仓库（邮件后端见 ysy-homepage-webmail；邮件 agent 见 ysy-mail-agent）
 ├── app/                          # App Router 路由
 │   ├── [locale]/                 # i18n 路由段
 │   │   ├── page.tsx              # 首页（聚合展示）
@@ -77,7 +80,7 @@ ysy-homepage-web/                 # 站点仓库（邮件后端见独立仓库 y
 ├── docker-compose.yml            # 站点 + Umami + Caddy
 └── .github/workflows/
     ├── ci.yml                    # lint + typecheck + build 门禁
-    ├── deploy.yml                # 双仓库打 tag → ACR 构建 → SSH 部署 VPS（见 README）
+    ├── deploy.yml                # 三仓库打 tag → ACR 构建 → SSH 部署 VPS（见 README）
     └── sync-deadlines.yml        # 每 12 小时同步 CCF 会议 deadline → PR（自动合并）
 ```
 
@@ -103,7 +106,7 @@ ysy-homepage-web/                 # 站点仓库（邮件后端见独立仓库 y
 保留的定时任务：CCF 会议 deadline 每 12 小时同步（→ PR 自动合并）
 
                        CI 门禁                      部署
-content/*.yaml（手工维护）──▶ lint/typecheck/build ──▶ 推 release-v* 标签（双仓库）
+content/*.yaml（手工维护）──▶ lint/typecheck/build ──▶ 推 release-v* 标签（三仓库）
                         （失败禁止合并）             → 阿里云 ACR 构建镜像
                                                      → SSH 到 VPS 按版本号 pull
                                                      → compose up -d（+生产冒烟）
@@ -123,7 +126,9 @@ content/*.yaml（手工维护）──▶ lint/typecheck/build ──▶ 推 rel
                     └───────── 反代 ──▶ Umami 容器（/umami 路径）
 ```
 
-- `docker-compose.yml` 管理全部服务（web / webmail / umami / db / radicale）
+- `docker-compose.yml` 管理全部服务（web / webmail / umami / db / radicale，以及两个 frp 访问端
+  `mail-agent-visitor` / `compass-ssh-visitor`——把内网 compass-pc 上的 mailagentd 与其 SSH
+  以 stcp 方式接入，宿主不发布端口）
 - 数据卷持久化 Umami 数据库
 - 镜像由阿里云 ACR 构建并按版本号部署，服务器拉取更新，**回滚 = 指定旧版本号重跑**
 
