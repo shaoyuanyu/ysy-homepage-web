@@ -3,12 +3,12 @@
 > 最后更新：2026-12-12
 > 目标：可拓展、可维护、可持续迭代的个人学术网站
 >
-> ⚠ 本文档记录总体设计与早期选型；部署细节持续演进，**现状以 `CLAUDE.md`（开发指南）
+> ⚠ 本文档记录总体设计与早期选型；部署细节持续演进，**现状以 `AGENTS.md`（开发指南）
 > 与 `README.md` 为准**。2026-10 关键变化：镜像由**阿里云 ACR 构建**（非 GHA）、
 > 反代用 **Nginx**（非 Caddy）、**邮件后端已拆分到独立仓库 `ysy-homepage-webmail`**。
 > 2026-12 变化：**邮件核心库与邮件 agent（mailagentd）拆分到独立仓库 `ysy-mail-agent`**
 > （ACR 一个 GitHub 仓库只能被一个镜像仓库监听），mail-agent 跑在内网的 compass-pc 上、
-> 经 frp stcp 隧道接入（见 README 的「镜像构建」与 CLAUDE.md 的「站内邮件后端」）。
+> 经 frp stcp 隧道接入（见 README 的「镜像构建」与 AGENTS.md 的「站内邮件后端」）。
 
 ## 1. 需求总览
 
