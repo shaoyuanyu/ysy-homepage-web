@@ -1,5 +1,5 @@
 {
-  "fetchedAt": "2026-12-13",
+  "fetchedAt": "2026-12-14",
   "source": "ccfddl/ccf-deadlines (allconf.yml)",
   "conferences": [
     {
@@ -3277,6 +3277,23 @@
               "c": "Research track"
             }
           ]
+        },
+        {
+          "y": 2027,
+          "link": "https://ecmlpkdd.org/2027/",
+          "tz": "Etc/GMT+12",
+          "date": "August 30 - September 3, 2027",
+          "place": "Eindhoven, The Netherlands",
+          "timeline": [
+            {
+              "k": "abstract",
+              "t": "2027-03-05 23:59:59"
+            },
+            {
+              "t": "2027-03-12 23:59:59",
+              "c": "Research track"
+            }
+          ]
         }
       ]
     },
@@ -3718,10 +3735,10 @@
           "timeline": [
             {
               "k": "abstract",
-              "t": "2026-12-08 23:59:59"
+              "t": "2026-12-15 23:59:59"
             },
             {
-              "t": "2026-12-15 23:59:59",
+              "t": "2026-12-22 23:59:59",
               "c": "Regular papers; official CFP dates. Clock 23:59:59 and timezone AoE"
             }
           ]
@@ -5232,6 +5249,18 @@
           "timeline": [
             {
               "t": "2026-03-30 23:59:59"
+            }
+          ]
+        },
+        {
+          "y": 2027,
+          "link": "https://e-nns.org/icann2027/",
+          "tz": "Etc/GMT+12",
+          "date": "August 24-27, 2027",
+          "place": "Linköping, Sweden",
+          "timeline": [
+            {
+              "t": "2027-03-16 23:59:59"
             }
           ]
         }
@@ -10196,6 +10225,22 @@
             },
             {
               "t": "2026-04-21 23:59:59"
+            }
+          ]
+        },
+        {
+          "y": 2027,
+          "link": "https://recsys.acm.org/recsys27/",
+          "tz": "Etc/GMT+12",
+          "date": "August 23-27, 2027",
+          "place": "Honolulu, O‘ahu, Hawaii, USA",
+          "timeline": [
+            {
+              "k": "abstract",
+              "t": "2027-04-01 23:59:59"
+            },
+            {
+              "t": "2027-04-08 23:59:59"
             }
           ]
         }
