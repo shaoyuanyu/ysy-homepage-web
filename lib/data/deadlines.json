@@ -1,5 +1,5 @@
 {
-  "fetchedAt": "2026-12-14",
+  "fetchedAt": "2026-12-15",
   "source": "ccfddl/ccf-deadlines (allconf.yml)",
   "conferences": [
     {
@@ -3612,6 +3612,23 @@
             },
             {
               "t": "2026-04-21 23:59:59",
+              "c": "Spring"
+            }
+          ]
+        },
+        {
+          "y": 2027,
+          "link": "https://www.esorics2027.org/",
+          "tz": "Etc/GMT+12",
+          "date": "September 13-15, 2027",
+          "place": "Vienna, Austria",
+          "timeline": [
+            {
+              "t": "2027-01-08 23:59:59",
+              "c": "Winter"
+            },
+            {
+              "t": "2027-04-20 23:59:59",
               "c": "Spring"
             }
           ]
@@ -12112,6 +12129,18 @@
           "timeline": [
             {
               "t": "2026-02-25 23:59:59"
+            }
+          ]
+        },
+        {
+          "y": 2027,
+          "link": "https://www.auai.org/uai2027/",
+          "tz": "Etc/GMT+12",
+          "date": "August 17-19, 2027",
+          "place": "Toronto, Canada",
+          "timeline": [
+            {
+              "t": "2027-02-26 23:59:59"
             }
           ]
         }
