@@ -239,6 +239,24 @@ const totpSecret = (() => {
   }
 })();
 
+/** 日历 API 的本地/CI 测试配置：CI 用环境变量，本地回退读 .env */
+function caldavTestConfig(): { url: string; user: string; password: string } | null {
+  const env = (key: string): string | null => {
+    if (process.env[key]) return process.env[key] ?? null;
+    try {
+      const text = readFileSync(join(process.cwd(), ".env"), "utf8");
+      return text.match(new RegExp(`^${key}=(.+)$`, "m"))?.[1]?.trim() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const url = env("CALDAV_URL");
+  const user = env("CALDAV_USER");
+  const password = env("CALDAV_PASSWORD");
+  if (!url || !user || !password) return null;
+  return { url: url.replace(/\/$/, ""), user, password };
+}
+
 /** 用 TOTP 码登录，成功后落在首页 */
 async function loginWithCode(page: Page, code: string) {
   await gotoReady(page, "/login");
@@ -2152,6 +2170,78 @@ test.describe("我的日历（主人专属）", () => {
         .locator("[data-slot=event-calendar-month-header]")
         .getByText("周日", { exact: true }),
     ).toBeVisible();
+  });
+
+  test("日历读取合并 agent-schedule 集合；agent 日程可按 UID 读取备注、删除", async ({ page }) => {
+    const code = new TOTP({ secret: totpSecret! }).generate();
+    await loginWithCode(page, code);
+    test.skip(!(await calendarAvailable(page)), "日历服务不可用（本地需先 docker start <radicale 容器>）");
+    test.skip(!!process.env.E2E_BASE_URL, "直接写本地 Radicale 的用例只在本地/CI 跑");
+    const caldav = caldavTestConfig();
+    test.skip(!caldav, "缺少 CALDAV_URL / CALDAV_USER / CALDAV_PASSWORD（本地 .env 或 CI env）");
+    if (!caldav) return;
+
+    const auth = `Basic ${Buffer.from(`${caldav.user}:${caldav.password}`).toString("base64")}`;
+    const collection = `${caldav.url}/${encodeURIComponent(caldav.user)}/agent-schedule/`;
+    // CI 只预置了 conference-ddl；agent-schedule 按需 MKCOL（已存在时的 405/409 忽略）
+    const mkcol = await fetch(collection, {
+      method: "MKCOL",
+      headers: { Authorization: auth, "Content-Type": "application/xml; charset=utf-8" },
+      body: '<?xml version="1.0" encoding="utf-8" ?><D:mkcol xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:set><D:prop><D:resourcetype><D:collection/><C:calendar/></D:resourcetype></D:prop></D:set></D:mkcol>',
+    });
+    expect([201, 405, 409]).toContain(mkcol.status);
+
+    const uid = `e2e-agent-schedule-${Date.now()}`;
+    const ics = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//e2e//agent-schedule//CN",
+      "BEGIN:VEVENT",
+      `UID:${uid}`,
+      "DTSTAMP:20990101T000000Z",
+      "DTSTART:20990102T010000Z",
+      "DTEND:20990102T020000Z",
+      `SUMMARY:${uid}`,
+      "END:VEVENT",
+      "END:VCALENDAR",
+      "",
+    ].join("\r\n");
+    const put = await fetch(`${collection}${encodeURIComponent(uid)}.ics`, {
+      method: "PUT",
+      headers: { Authorization: auth, "Content-Type": "text/calendar; charset=utf-8" },
+      body: ics,
+    });
+    expect([200, 201, 204]).toContain(put.status);
+
+    try {
+      const list = await page.request.get(
+        "/api/calendar?start=2099-01-01&end=2099-01-03&v=e2e-agent-schedule",
+      );
+      expect(list.status()).toBe(200);
+      const events = ((await list.json()) as { events: { uid: string; summary: string }[] }).events;
+      const added = events.find((e) => e.uid === uid);
+      expect(added?.summary).toBe(uid);
+
+      const note = `e2e agent 备注 ${Date.now()}`;
+      const putNote = await page.request.put(`/api/calendar/events/${encodeURIComponent(uid)}`, {
+        data: { note },
+      });
+      expect(putNote.status()).toBe(200);
+
+      const afterNote = await page.request.get(
+        "/api/calendar?start=2099-01-01&end=2099-01-03&v=e2e-agent-schedule-note",
+      );
+      const withNote = ((await afterNote.json()) as { events: { uid: string; description?: string }[] }).events.find(
+        (e) => e.uid === uid,
+      );
+      expect(withNote?.description).toBe(note);
+
+      const del = await page.request.delete(`/api/calendar/events/${encodeURIComponent(uid)}`);
+      expect(del.status()).toBe(200);
+    } finally {
+      // 失败残留也清掉（已删则 404，忽略）
+      await page.request.delete(`/api/calendar/events/${encodeURIComponent(uid)}`).catch(() => {});
+    }
   });
 
   test("加载态：数据到达前给出可见提示（网格降透明度 + 「正在读取日程…」）", async ({ page }) => {

@@ -2,14 +2,15 @@ import { NextResponse } from "next/server";
 
 import { isOwner } from "@/lib/auth/owner";
 import { CALENDAR_CACHE_TTL_MS, calendarCache } from "@/lib/caldav/cache";
-import { CALDAV_COLLECTION_NAME, getCalDavConfig } from "@/lib/caldav/store";
+import { CALDAV_CALENDAR_COLLECTIONS, getCalDavConfig } from "@/lib/caldav/store";
 import { enrichAppointments } from "@/lib/data/conference";
-import { parseIcsText } from "@/lib/ical";
+import { parseIcsText, type ParsedIcsAppointment } from "@/lib/ical";
 
 /**
  * GET /api/calendar?start=YYYY-MM-DD&end=YYYY-MM-DD — 读取站主 CalDAV 日历事件（主人专属）。
  *
  * 通过 CalDAV REPORT（calendar-query + time-range）向 Radicale 查询指定时间范围的事件，
+ * 合并会议 Deadline（conference-ddl）与邮件 agent 日程（agent-schedule）两个集合；
  * 解析 multistatus 响应中的 iCal 数据后返回。凭证优先使用网站内设置（data/caldav.json），
  * 未设置时回退环境变量（CALDAV_URL / CALDAV_USER / CALDAV_PASSWORD，compose 注入）。
  *
@@ -97,44 +98,60 @@ export async function GET(req: Request) {
     return NextResponse.json({ events: hit.events });
   }
 
-  const collectionUrl = `${baseUrl.replace(/\/$/, "")}/${encodeURIComponent(user)}/${CALDAV_COLLECTION_NAME}/`;
+  const base = baseUrl.replace(/\/$/, "");
   const auth = `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}`;
+  const collected: ParsedIcsAppointment[] = [];
 
-  let res: Response;
-  try {
-    res = await fetch(collectionUrl, {
-      method: "REPORT",
-      headers: {
-        Authorization: auth,
-        "Content-Type": "application/xml",
-        Accept: "application/xml",
-      },
-      body: REPORT_XML(toRangeDate(start), toRangeEndExclusive(end)),
-    });
-  } catch (err) {
-    console.error("[calendar] CalDAV 连接失败", err);
-    return NextResponse.json(
-      { error: "无法连接 CalDAV 服务，请稍后再试" },
-      { status: 502 },
-    );
+  for (const collection of CALDAV_CALENDAR_COLLECTIONS) {
+    const collectionUrl = `${base}/${encodeURIComponent(user)}/${collection}/`;
+    let res: Response;
+    try {
+      res = await fetch(collectionUrl, {
+        method: "REPORT",
+        headers: {
+          Authorization: auth,
+          "Content-Type": "application/xml",
+          Accept: "application/xml",
+        },
+        body: REPORT_XML(toRangeDate(start), toRangeEndExclusive(end)),
+      });
+    } catch (err) {
+      console.error("[calendar] CalDAV 连接失败", err);
+      return NextResponse.json(
+        { error: "无法连接 CalDAV 服务，请稍后再试" },
+        { status: 502 },
+      );
+    }
+
+    if (res.status === 404) {
+      // 这个集合还没建过（比如尚未用过邮件日程）→ 当空集合，不拖垮另一个集合
+      continue;
+    }
+    if (!res.ok) {
+      console.error(
+        `[calendar] REPORT failed (${collection})`,
+        res.status,
+        await res.text().catch(() => ""),
+      );
+      return NextResponse.json(
+        { error: `CalDAV 读取失败 (HTTP ${res.status})` },
+        { status: 502 },
+      );
+    }
+
+    const xml = await res.text().catch(() => "");
+    collected.push(...extractCalendarData(xml).flatMap((ics) => parseIcsText(ics)));
   }
 
-  if (res.status === 404) {
-    // 集合不存在（尚未添加过事件）
-    return NextResponse.json({ events: [] });
-  }
-  if (!res.ok) {
-    console.error("[calendar] REPORT failed", res.status, await res.text().catch(() => ""));
-    return NextResponse.json(
-      { error: `CalDAV 读取失败 (HTTP ${res.status})` },
-      { status: 502 },
-    );
-  }
-
-  const xml = await res.text().catch(() => "");
-  const events = enrichAppointments(
-    extractCalendarData(xml).flatMap((ics) => parseIcsText(ics)),
-  );
+  // 同一 UID 出现在两个集合时只保留先读到的（conference-ddl）
+  const seenUids = new Set<string>();
+  const unique = collected.filter((ev) => {
+    if (!ev.uid) return true;
+    if (seenUids.has(ev.uid)) return false;
+    seenUids.add(ev.uid);
+    return true;
+  });
+  const events = enrichAppointments(unique);
 
   calendarCache.set(cacheKey, { expires: Date.now() + CALENDAR_CACHE_TTL_MS, events });
   return NextResponse.json({ events });

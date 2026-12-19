@@ -1117,7 +1117,7 @@ create_event
 两点补充：
 
 - `send_as_agent` 经 3.7 的发信闸门：白名单地址直发，白名单外进待确认队列。
-- `create_event` 把提取出的日程写入主站 CalDAV（Radicale）的 `agent-schedule` 集合，复用 `/calendar` 展示——邮件系统里不造第二套日历。
+- `create_event` 把提取出的日程写入主站 CalDAV（Radicale）的 `agent-schedule` 集合，复用 `/calendar` 展示——邮件系统里不造第二套日历。`/api/calendar` 合并读取 `conference-ddl` 与 `agent-schedule` 两个集合；按 UID 的备注 / 删除也同时查两者（`CALDAV_CALENDAR_COLLECTIONS`）。写失败时原文留在 `tool_ledger.error`，不要往 `reasoning.summary` 写（日报的「说明」取最新一条 `run`/`rejudge` summary）。
 
 工具面的实现形态（第 3 步定）：
 

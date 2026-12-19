@@ -26,6 +26,15 @@ import { join } from "node:path";
  * 改名需同步移动服务器端目录（collections/collection-root/<用户>/<集合名>/）。 */
 export const CALDAV_COLLECTION_NAME = "conference-ddl";
 
+/** 邮件 agent 的 create_event 写入的独立集合（与会议 Deadline 的 conference-ddl 分开）。 */
+export const AGENT_SCHEDULE_COLLECTION_NAME = "agent-schedule";
+
+/** 「我的日历」读取与编辑的全部集合：会议 Deadline + 邮件 agent 提取的日程。 */
+export const CALDAV_CALENDAR_COLLECTIONS = [
+  CALDAV_COLLECTION_NAME,
+  AGENT_SCHEDULE_COLLECTION_NAME,
+] as const;
+
 export interface CalDavCredentials {
   user: string;
   password: string;

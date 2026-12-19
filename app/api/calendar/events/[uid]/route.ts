@@ -2,14 +2,15 @@ import { NextResponse } from "next/server";
 
 import { isOwner } from "@/lib/auth/owner";
 import { invalidateCalendarCache } from "@/lib/caldav/cache";
-import { CALDAV_COLLECTION_NAME, getCalDavConfig } from "@/lib/caldav/store";
+import { CALDAV_CALENDAR_COLLECTIONS, getCalDavConfig } from "@/lib/caldav/store";
 import { getIcsProperty, upsertIcsProperty } from "@/lib/ical";
 
 /**
  * DELETE /api/calendar/events/[uid] — 从站主 CalDAV 日历删除事件（主人专属）。
  *
  * 删除流程（不依赖文件名 = UID 的假设）：
- * 1. REPORT calendar-query 按 UID 精确匹配（text-match），从 multistatus 提取资源 href；
+ * 1. 在 conference-ddl / agent-schedule 两个集合里 REPORT calendar-query 按 UID
+ *    精确匹配（text-match），从 multistatus 提取资源 href；
  * 2. 对每个匹配的 href 发 CalDAV DELETE（多个同 UID 资源逐一删除，幂等）；
  * 3. 无匹配 → 404「事件不存在或已删除」（客户端删除后的残留也按成功处理）。
  *
@@ -61,9 +62,12 @@ type Params = { params: Promise<{ uid: string }> };
 function calDavContext() {
   const cfg = getCalDavConfig();
   if (!cfg) return null;
-  const collectionUrl = `${cfg.baseUrl.replace(/\/$/, "")}/${encodeURIComponent(cfg.user)}/${CALDAV_COLLECTION_NAME}/`;
+  const base = cfg.baseUrl.replace(/\/$/, "");
+  const collectionUrls = CALDAV_CALENDAR_COLLECTIONS.map(
+    (name) => `${base}/${encodeURIComponent(cfg.user)}/${name}/`,
+  );
   const auth = `Basic ${Buffer.from(`${cfg.user}:${cfg.password}`).toString("base64")}`;
-  return { collectionUrl, auth };
+  return { collectionUrls, auth };
 }
 
 type LookupResult =
@@ -72,55 +76,59 @@ type LookupResult =
 
 /** 按 UID 查事件资源 href（REPORT calendar-query + text-match） */
 async function lookupEventHrefs(
-  collectionUrl: string,
+  collectionUrls: string[],
   auth: string,
   uid: string,
 ): Promise<LookupResult> {
-  let res: Response;
-  try {
-    res = await fetch(collectionUrl, {
-      method: "REPORT",
-      headers: {
-        Authorization: auth,
-        "Content-Type": "application/xml",
-        Accept: "application/xml",
-      },
-      body: QUERY_XML(uid),
-    });
-  } catch (err) {
-    console.error("[calendar/events] CalDAV 连接失败", err);
-    return {
-      kind: "response",
-      response: NextResponse.json(
-        { error: "无法连接 CalDAV 服务，请稍后再试" },
-        { status: 502 },
-      ),
-    };
+  const hrefs: string[] = [];
+  for (const collectionUrl of collectionUrls) {
+    let res: Response;
+    try {
+      res = await fetch(collectionUrl, {
+        method: "REPORT",
+        headers: {
+          Authorization: auth,
+          "Content-Type": "application/xml",
+          Accept: "application/xml",
+        },
+        body: QUERY_XML(uid),
+      });
+    } catch (err) {
+      console.error("[calendar/events] CalDAV 连接失败", err);
+      return {
+        kind: "response",
+        response: NextResponse.json(
+          { error: "无法连接 CalDAV 服务，请稍后再试" },
+          { status: 502 },
+        ),
+      };
+    }
+
+    if (res.status === 404) {
+      // 这个集合还没建过 → 继续找另一个集合
+      continue;
+    }
+    if (!res.ok) {
+      console.error(
+        "[calendar/events] REPORT failed",
+        res.status,
+        await res.text().catch(() => ""),
+      );
+      return {
+        kind: "response",
+        response: NextResponse.json(
+          { error: `CalDAV 读取失败 (HTTP ${res.status})` },
+          { status: 502 },
+        ),
+      };
+    }
+
+    for (const href of extractHrefs(await res.text().catch(() => ""))) {
+      // Radicale 返回的 href 可能为绝对 URL 或相对路径；先解析成绝对 URL
+      hrefs.push(new URL(href, collectionUrl).href);
+    }
   }
 
-  if (res.status === 404) {
-    // 集合不存在 → 事件必然不存在
-    return {
-      kind: "response",
-      response: NextResponse.json({ error: "事件不存在或已删除" }, { status: 404 }),
-    };
-  }
-  if (!res.ok) {
-    console.error(
-      "[calendar/events] REPORT failed",
-      res.status,
-      await res.text().catch(() => ""),
-    );
-    return {
-      kind: "response",
-      response: NextResponse.json(
-        { error: `CalDAV 读取失败 (HTTP ${res.status})` },
-        { status: 502 },
-      ),
-    };
-  }
-
-  const hrefs = extractHrefs(await res.text().catch(() => ""));
   if (hrefs.length === 0) {
     return {
       kind: "response",
@@ -147,13 +155,13 @@ export async function DELETE(_req: Request, { params }: Params) {
   }
 
   // 1. 按 UID 查找资源 href
-  const found = await lookupEventHrefs(ctx.collectionUrl, ctx.auth, uid);
+  const found = await lookupEventHrefs(ctx.collectionUrls, ctx.auth, uid);
   if (found.kind === "response") return found.response;
   const { hrefs } = found;
 
-  // 2. 逐一删除匹配资源（Radicale 返回的 href 可能为绝对 URL 或相对路径）
+  // 2. 逐一删除匹配资源（href 已解析成绝对 URL）
   for (const href of hrefs) {
-    const target = new URL(href, ctx.collectionUrl).href;
+    const target = href;
     try {
       const del = await fetch(target, {
         method: "DELETE",
@@ -208,11 +216,11 @@ export async function PUT(req: Request, { params }: Params) {
     return NextResponse.json({ error: "CalDAV 服务未配置" }, { status: 503 });
   }
 
-  const found = await lookupEventHrefs(ctx.collectionUrl, ctx.auth, uid);
+  const found = await lookupEventHrefs(ctx.collectionUrls, ctx.auth, uid);
   if (found.kind === "response") return found.response;
 
   for (const href of found.hrefs) {
-    const target = new URL(href, ctx.collectionUrl).href;
+    const target = href;
     try {
       // 取回原事件文本 → 只改 COMMENT（备注）→ 写回（保留其余属性，含未知 VALARM/ATTENDEE）
       const got = await fetch(target, { headers: { Authorization: ctx.auth } });
