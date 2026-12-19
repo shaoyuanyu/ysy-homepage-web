@@ -898,7 +898,15 @@
     "settingsLoadFailed": "读取账号状态失败",
     "settingsUserRequired": "用户名不能为空",
     "settingsCopy": "复制",
-    "settingsCopied": "已复制到剪贴板"
+    "settingsCopied": "已复制到剪贴板",
+    "suggestionsTitle": "Agent 建议的日程",
+    "suggestionsHint": "这些是 Agent 从邮件里挑出的候选，尚未写入日历。确认后才会添加。",
+    "suggestionAdd": "添加到日历",
+    "suggestionDismiss": "忽略",
+    "suggestionAdded": "已添加到日历",
+    "suggestionDismissed": "已忽略该日程建议",
+    "suggestionFailed": "操作失败，请稍后重试",
+    "suggestionSource": "来自邮件：{subject}"
   },
   "footer": {
     "icp": "苏ICP备2026008270号-2",

@@ -2244,6 +2244,82 @@ test.describe("我的日历（主人专属）", () => {
     }
   });
 
+  test("待确认日程：展示 agent 建议，确认 / 忽略后从列表移除", async ({ page }) => {
+    const code = new TOTP({ secret: totpSecret! }).generate();
+    await loginWithCode(page, code);
+    test.skip(!(await calendarAvailable(page)), "日历服务不可用（本地需先 docker start <radicale 容器>）");
+
+    let suggestions = [
+      {
+        id: 101,
+        messageId: null,
+        title: "待确认的测试讲座",
+        start: "2099-05-01T10:00:00+08:00",
+        end: "2099-05-01T11:30:00+08:00",
+        location: "一丹图书馆",
+        description: null,
+        reason: "公开讲座，是否参加由你决定",
+        sourceSubject: null,
+        createdAt: "2099-04-01T00:00:00.000Z",
+      },
+      {
+        id: 102,
+        messageId: null,
+        title: "待确认的测试活动",
+        start: "2099-05-02T14:00:00+08:00",
+        end: null,
+        location: null,
+        description: null,
+        reason: "可选活动，建议确认",
+        sourceSubject: null,
+        createdAt: "2099-04-01T00:00:01.000Z",
+      },
+    ];
+    const actions: string[] = [];
+    await page.route("**/api/mail/agent/event-suggestions", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ items: suggestions }),
+      }),
+    );
+    await page.route("**/api/mail/agent/event-suggestions/101/confirm", (route) => {
+      actions.push("confirm:101");
+      suggestions = suggestions.filter((s) => s.id !== 101);
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, suggestionId: 101, uid: "e2e-suggestion-uid" }),
+      });
+    });
+    await page.route("**/api/mail/agent/event-suggestions/102/discard", (route) => {
+      actions.push("discard:102");
+      suggestions = suggestions.filter((s) => s.id !== 102);
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, suggestionId: 102 }),
+      });
+    });
+
+    await page.goto("/calendar", { waitUntil: "domcontentloaded" });
+    await waitForHydration(page);
+    const section = page.locator('[data-slot="calendar-suggestions"]');
+    await expect(section).toBeVisible();
+    await expect(section).toContainText("待确认的测试讲座");
+    await expect(section).toContainText("公开讲座，是否参加由你决定");
+    await expect(section).toContainText("待确认的测试活动");
+
+    await section.getByRole("button", { name: "添加到日历" }).first().click();
+    await expect.poll(() => actions).toEqual(["confirm:101"]);
+    await expect(section).not.toContainText("待确认的测试讲座");
+    await expect(section).toContainText("待确认的测试活动");
+
+    await section.getByRole("button", { name: "忽略" }).click();
+    await expect.poll(() => actions).toEqual(["confirm:101", "discard:102"]);
+    await expect(section).toHaveCount(0);
+  });
+
   test("加载态：数据到达前给出可见提示（网格降透明度 + 「正在读取日程…」）", async ({ page }) => {
     const code = new TOTP({ secret: totpSecret! }).generate();
     await loginWithCode(page, code);
@@ -3079,9 +3155,14 @@ test.describe("我的日历（主人专属）", () => {
   test("日历设置：破坏性操作走站内自绘确认弹窗（不再用原生 confirm）", async ({ page }) => {
     const code = new TOTP({ secret: totpSecret! }).generate();
     await loginWithCode(page, code);
+    const caldav = caldavTestConfig();
+    test.skip(!caldav, "缺少 CALDAV_URL / CALDAV_USER / CALDAV_PASSWORD（本地 .env 或 CI env）");
+    if (!caldav) return;
     // 先确保有「网站内保存的凭证」，否则「清除凭证」按钮不出现
+    // 用真实测试凭证（而不是故意写错密码）：否则 /api/calendar 的 401 会先在
+    // 背景把页面切到错误态、卸载设置入口，测试只能赌「在 401 回来前点到设置」。
     await page.request.put("/api/calendar/credentials", {
-      data: { user: "caladmin", password: "confirm-probe" },
+      data: { user: caldav.user, password: caldav.password },
     });
     const nativeDialogs: string[] = [];
     page.on("dialog", (d) => void nativeDialogs.push(d.type()));

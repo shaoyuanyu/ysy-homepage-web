@@ -898,7 +898,15 @@
     "settingsLoadFailed": "Failed to load account status",
     "settingsUserRequired": "Username is required",
     "settingsCopy": "Copy",
-    "settingsCopied": "Copied to clipboard"
+    "settingsCopied": "Copied to clipboard",
+    "suggestionsTitle": "Suggested by your mail agent",
+    "suggestionsHint": "These are candidates your mail agent found in email. They are not on your calendar until you confirm.",
+    "suggestionAdd": "Add to calendar",
+    "suggestionDismiss": "Dismiss",
+    "suggestionAdded": "Added to calendar",
+    "suggestionDismissed": "Suggestion dismissed",
+    "suggestionFailed": "Something went wrong. Please try again.",
+    "suggestionSource": "From email: {subject}"
   },
   "footer": {
     "icp": "苏ICP备2026008270号-2",

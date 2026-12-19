@@ -1117,7 +1117,7 @@ create_event
 两点补充：
 
 - `send_as_agent` 经 3.7 的发信闸门：白名单地址直发，白名单外进待确认队列。
-- `create_event` 把提取出的日程写入主站 CalDAV（Radicale）的 `agent-schedule` 集合，复用 `/calendar` 展示——邮件系统里不造第二套日历。`/api/calendar` 合并读取 `conference-ddl` 与 `agent-schedule` 两个集合；按 UID 的备注 / 删除也同时查两者（`CALDAV_CALENDAR_COLLECTIONS`）。写失败时原文留在 `tool_ledger.error`，不要往 `reasoning.summary` 写（日报的「说明」取最新一条 `run`/`rejudge` summary）。
+- `create_event` 把提取出的日程写入主站 CalDAV（Radicale）的 `agent-schedule` 集合，复用 `/calendar` 展示——邮件系统里不造第二套日历。**是否入历由 judge 的 `calendarIntent(add|suggest|skip)` 单独决定，与 `verdict` 无关**：`add` 由 worker 直接经 MCP `create_event` 写入；`suggest` 只进 `agent.db` 的 `event_suggestions` 待确认队列，站主在 `/calendar` 的「Agent 建议的日程」确认后才写（`GET /agent/event-suggestions`、`POST /agent/event-suggestions/:id/confirm|discard`，不暴露成 MCP 工具）；`skip` 不写。同一日程按「开始时刻 UTC + 规范化标题」指纹去重，忽略过的同日程不再排队。`/api/calendar` 合并读取 `conference-ddl` 与 `agent-schedule` 两个集合；按 UID 的备注 / 删除也同时查两者（`CALDAV_CALENDAR_COLLECTIONS`）。写失败时原文留在 `tool_ledger.error`，不要往 `reasoning.summary` 写（日报的「说明」取最新一条 `run`/`rejudge` summary）。
 
 工具面的实现形态（第 3 步定）：
 
@@ -1357,7 +1357,7 @@ IMAP 的规矩是：用不带 PEEK 的取法读正文，服务端会**顺手把�
 
 **已完成（2026-10-03，`mail/` 包内，45 条测试全过，详见 `mail/README.md`）**
 
-- 暴露 5.3 列出的 8 个函数（含发信闸门与 `create_event`），MCP over streamable HTTP（`127.0.0.1:9711`）+ 非 MCP 的 JSON 端点（`/ledger` `/pending-sends` `/pending-sends/:id/confirm|discard` `/health`）
+- 暴露 5.3 列出的 8 个函数（含发信闸门与 `create_event`），MCP over streamable HTTP（`127.0.0.1:9711`）+ 非 MCP 的 JSON 端点（`/ledger` `/pending-sends` `/pending-sends/:id/confirm|discard` `/agent/event-suggestions` `/agent/event-suggestions/:id/confirm|discard` `/health`）
 - **没有**删除、移动、`EXPUNGE` 的函数；`test/audit.test.ts` 把「写调用落点唯一」机器化为常驻源码审查
 - 每次调用落台账（`agent.db` 的 `tool_ledger`，只追加）；待确认队列入 `pending_sends`（含 MIME 字节，确认后原样发出）
 - 实现期实测踩中两个坑并修复（`mail/README.md` 实现经验 5/6）：工具面 messageId 需宽容归一（库键是 `mid:` 前缀）；`eml_path` 是相对 dataDir 的路径
@@ -1375,7 +1375,7 @@ IMAP 的规矩是：用不带 PEEK 的取法读正文，服务端会**顺手把�
 - **触发接线**：抓取器 IDLE 唤醒/轮询入库新邮件后投 `judge` 任务；指令认证通过（3.6）的改投 `command`（更高优先级）。
 - **指令认证按通道分两路（3.6，2026-10 修订）**：先按顶层 `Received` 形状区分域内直投（`by smtp.aliyun-inc.com`，信任，白名单即指令）与外部来信（`by mx*.aliyun-inc.com`，白名单 + SPF/DKIM 双过）。外部路径用 mailauth 自验（不依赖服务商的 `Authentication-Results`）：阿里云不盖 `Return-Path` 且 Received 注释格式非标准，须由 `extractSenderFromTopReceived` 提取 `mailfrom:`/`ip:` 显式注入 `authenticate()`，DKIM 直接验签。`resolver` 参数可注入 DNS 解析器——测试注入假 resolver，生产用系统 DNS。
 - **指令执行循环**：认证通过的指令邮件正文 → `generateText` + MCP tools + `stopWhen: stepCountIs(10)` 多轮工具调用 → 回执经 `send_as_agent` 发给指令来源地址（白名单内直发）。指令与回执都记 `reasoning`（`run_kind='command'`）。
-- **判定（`judge`）**：`generateObject` + zod schema，产出 `verdict(important|normal|noise)` + `labels[]`（`todo`/`event` 等）+ `confidence`；`labels` 含 `event` 时经 MCP `create_event` 写入日程。judgment 一封信一行（重判覆盖），reasoning 一次处理一行（只追加）。
+- **判定（`judge`）**：`generateObject` + zod schema，产出 `verdict(important|normal|noise)` + `labels[]`（`todo`/`event` 等）+ `confidence` + 独立字段 `calendarIntent(add|suggest|skip)` / `calendarReason`；`add` 经 MCP `create_event` 写入日程，`suggest` 入 `event_suggestions` 待确认队列，`skip` 不写。judgment 一封信一行（重判覆盖），reasoning 一次处理一行（只追加）。
 - **每日汇报**：定时器投 `report` 任务（默认 21:00，可配），汇总当日 judgment 分布 + 重要邮件清单 + 待确认队列提醒（3.7），经 `send_as_agent` 发 `me@`。
 - **模型配置**：`accounts.json` 顶层 `model` 段（`baseURL` / `model` 名），apiKey 在 `credentials.json` 的 `model` 键（凭据不混进注册表）。provider 一律 `@ai-sdk/openai-compatible`（DeepSeek/Kimi/GLM 同端点形态）。
 - **prompt_version 是代码常量**（如 `JUDGE_PROMPT_VERSION = "judge-v1"`），改提示词时递增，随判定落库——「当时为什么这么判」靠它可答（5.2）。

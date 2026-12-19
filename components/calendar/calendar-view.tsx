@@ -33,6 +33,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { CalendarSettings } from "@/components/calendar/calendar-settings";
+import { CalendarSuggestions } from "@/components/calendar/calendar-suggestions";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import {
   Popover,
@@ -774,6 +775,8 @@ export function CalendarView() {
 
   return (
     <div>
+      {/* 待确认的日程建议：来自 mail-agent 的 calendarIntent=suggest，确认后才写 CalDAV */}
+      <CalendarSuggestions refreshKey={reloadKey} onAdded={refresh} />
       {error ? (
         /* 未配置 / 加载失败：错误提示 + 重试 */
         <div className="flex flex-col items-center gap-4 py-16 text-center">
