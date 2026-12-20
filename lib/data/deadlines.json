@@ -793,6 +793,23 @@
               "c": "March 30 updates only"
             }
           ]
+        },
+        {
+          "y": 2027,
+          "link": "https://conf.researchr.org/home/ase-2027",
+          "tz": "Etc/GMT+12",
+          "date": "October 24-28, 2027",
+          "place": "El Paso, Texas, USA",
+          "timeline": [
+            {
+              "k": "abstract",
+              "t": "2027-03-04 23:59:59"
+            },
+            {
+              "t": "2027-03-10 23:59:59",
+              "c": "Early rejection May 19. Initial notification June 10. Major revision"
+            }
+          ]
         }
       ]
     },
