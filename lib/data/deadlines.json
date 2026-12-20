@@ -1,5 +1,5 @@
 {
-  "fetchedAt": "2026-12-19",
+  "fetchedAt": "2026-12-20",
   "source": "ccfddl/ccf-deadlines (allconf.yml)",
   "conferences": [
     {
@@ -3751,7 +3751,7 @@
           "y": 2027,
           "link": "https://www.ets2027.co.uk/",
           "tz": "Etc/GMT+12",
-          "date": "May 24-28, 2027",
+          "date": "May 24-27, 2027",
           "place": "London, UK",
           "timeline": [
             {
