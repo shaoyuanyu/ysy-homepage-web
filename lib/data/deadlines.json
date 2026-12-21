@@ -11862,6 +11862,23 @@
               "t": "2026-02-19 23:59:59"
             }
           ]
+        },
+        {
+          "y": 2027,
+          "link": "https://www.usenix.org/conference/soups2027",
+          "tz": "Etc/GMT+12",
+          "date": "August 8-10, 2027",
+          "place": "Denver, Colorado, USA",
+          "timeline": [
+            {
+              "k": "abstract",
+              "t": "2027-02-18 23:59:59"
+            },
+            {
+              "t": "2027-02-25 23:59:59",
+              "c": "Mandatory paper registration requires title and abstract, not a PDF."
+            }
+          ]
         }
       ]
     },
