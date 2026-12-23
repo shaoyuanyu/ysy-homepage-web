@@ -5528,6 +5528,31 @@
       ]
     },
     {
+      "a": "ICCV",
+      "n": "IEEE International Conference on Computer Vision",
+      "l": "A",
+      "f": "人工智能",
+      "d": "https://dblp.org/db/conf/iccv/",
+      "years": [
+        {
+          "y": 2027,
+          "link": "https://iccv.thecvf.com/Conferences/2027",
+          "tz": "Etc/GMT+12",
+          "date": "October 5-7, 2027",
+          "place": "Hong Kong, China",
+          "timeline": [
+            {
+              "k": "abstract",
+              "t": "2027-03-04 23:59:59"
+            },
+            {
+              "t": "2027-03-11 23:59:59"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "a": "ICDAR",
       "n": "International Conference on Document Analysis and Recognition",
       "l": "C",
@@ -6030,7 +6055,7 @@
           "place": "Xiamen, China",
           "timeline": [
             {
-              "t": "2026-12-30 23:59:59"
+              "t": "2027-01-10 23:59:59"
             }
           ]
         }
