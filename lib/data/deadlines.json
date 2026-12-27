@@ -1,5 +1,5 @@
 {
-  "fetchedAt": "2026-12-26",
+  "fetchedAt": "2026-12-27",
   "source": "ccfddl/ccf-deadlines (allconf.yml)",
   "conferences": [
     {
@@ -2250,7 +2250,7 @@
       "years": [
         {
           "y": 2026,
-          "link": "https://www.conll.org/",
+          "link": "https://www.conll.org/2026",
           "tz": "Etc/GMT+12",
           "date": "July 3 - 4, 2026",
           "place": "San Diego, California, United States",
@@ -2262,7 +2262,7 @@
         },
         {
           "y": 2027,
-          "link": "https://conll.org/",
+          "link": "https://www.conll.org/2027",
           "tz": "Etc/GMT+12",
           "date": "August 18-19, 2027",
           "place": "Kyoto, Japan",
