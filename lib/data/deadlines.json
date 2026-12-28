@@ -1995,6 +1995,22 @@
               "t": "2026-03-30 23:59:59"
             }
           ]
+        },
+        {
+          "y": 2027,
+          "link": "https://esweek.org/codes_isss_cfp/",
+          "tz": "Etc/GMT+12",
+          "date": "October 10-15, 2027",
+          "place": "Long Beach, California, USA",
+          "timeline": [
+            {
+              "k": "abstract",
+              "t": "2027-03-22 23:59:59"
+            },
+            {
+              "t": "2027-03-29 23:59:59"
+            }
+          ]
         }
       ]
     },
@@ -3403,6 +3419,19 @@
               "t": "2026-03-06 23:59:59"
             }
           ]
+        },
+        {
+          "y": 2027,
+          "link": "https://ecscw.eusset.eu/2027/",
+          "tz": "Etc/GMT+12",
+          "date": "July 5-9, 2027",
+          "place": "Limassol, Cyprus",
+          "timeline": [
+            {
+              "t": "2027-02-24 23:59:59",
+              "c": "Conference papers"
+            }
+          ]
         }
       ]
     },
@@ -3536,6 +3565,22 @@
             },
             {
               "t": "2026-03-30 23:59:59"
+            }
+          ]
+        },
+        {
+          "y": 2027,
+          "link": "https://esweek.org/emsoft/",
+          "tz": "Etc/GMT+12",
+          "date": "October 10-15, 2027",
+          "place": "Long Beach, California, USA",
+          "timeline": [
+            {
+              "k": "abstract",
+              "t": "2027-03-22 23:59:59"
+            },
+            {
+              "t": "2027-03-29 23:59:59"
             }
           ]
         }
