@@ -772,17 +772,26 @@ export function DeadlinesList({
           }
         }}
       >
-        <DialogContent className="sm:max-w-lg">
+        {/*
+          ⚠ 高度上限 + 中间列表内部滚动（2026-12-29 修复）：
+          弹窗是 `fixed top-1/2 -translate-y-1/2` 且原本没有高度上限，节点多的会议
+          （如 VLDB 2027 有 24 个投稿节点）会把弹窗撑得比视口还高——上下各溢出半个
+          弹窗、页面又滚不动，于是标题与底部操作按钮（游客的「加入日历」下拉、站主的
+          「添加到我的日历」/「添加选中的 N 个」）全都点不到。CI 的 3 个 deadline 用例
+          从 2026-12-26 起就是这样超时的（首张卡片换成 VLDB 2027 之后）。
+          现在：头尾固定（shrink-0），只有中间的节点列表滚动。
+        */}
+        <DialogContent className="flex max-h-[calc(100svh-2rem)] flex-col sm:max-w-lg">
           {openItem && (
             <>
-              <DialogHeader>
+              <DialogHeader className="shrink-0">
                 <DialogTitle className="flex items-center gap-2 text-xl">
                   {openItem.conf.a} {openItem.year.y}
                   <LevelBadge level={openItem.conf.l === "" ? "none" : openItem.conf.l} />
                 </DialogTitle>
                 <DialogDescription>{openItem.conf.n}</DialogDescription>
               </DialogHeader>
-              <div className="space-y-4">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
                 <div className="rounded-xl border p-3.5">
                   <div className="mb-2 flex flex-wrap items-center gap-2 text-sm font-semibold">
                     {openItem.best && (
@@ -877,7 +886,7 @@ export function DeadlinesList({
                   )}
                 </div>
               </div>
-              <DialogFooter className="flex-wrap gap-2">
+              <DialogFooter className="shrink-0 flex-wrap gap-2">
                 {openItem.conf.d && (
                   <a
                     href={openItem.conf.d}
